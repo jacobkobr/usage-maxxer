@@ -1,7 +1,7 @@
 import { History } from "lucide-react";
 import { api } from "../lib/api";
-import { useAction, useLive } from "../lib/hooks";
-import { bytes } from "../lib/format";
+import { useAction, useLive, useNow } from "../lib/hooks";
+import { ago, bytes } from "../lib/format";
 import type { ImportRecord } from "../lib/types";
 import { Advanced, Button, Panel } from "./ui";
 
@@ -31,6 +31,7 @@ export function HistoryImport({ compact }: { compact?: boolean }) {
             Only times, percentages and token counts are kept.
           </p>
           {last && <ImportResult r={last} />}
+          {last && <SyncStatus at={last.lastSyncedAt ?? last.importedAt} />}
           {act.error && <p className="mt-1 text-xs text-bad">{act.error}</p>}
           {!compact && (
             <Advanced label="What is read" className="mt-1">
@@ -44,11 +45,16 @@ export function HistoryImport({ compact }: { compact?: boolean }) {
           )}
         </div>
         <Button size="sm" variant={last ? "secondary" : "primary"} pending={act.pending} onClick={run}>
-          {act.pending ? "Importing…" : last ? "Import again" : "Import history"}
+          {act.pending ? "Importing…" : last ? "Sync now" : "Import history"}
         </Button>
       </div>
     </Panel>
   );
+}
+
+function SyncStatus({ at }: { at: string }) {
+  const now = useNow(60000);
+  return <p className="mt-1 text-xs text-ink-2">Syncs automatically each new day · last synced {ago(at, now)}.</p>;
 }
 
 function ImportResult({ r }: { r: ImportRecord }) {

@@ -177,6 +177,11 @@ async fn cycle(app: &AppHandle, state: &Shared, t: &mut Timers) -> bool {
         let s = state.settings();
         let _ = state.db().apply_retention(&s.retention, now);
         let _ = state.db().resolve_forecasts(now);
+        // After a first import, keep history in sync from new/changed logs.
+        if !state.simulated && matches!(crate::commands::run_import(state, true).await, Ok(Some(_)))
+        {
+            changed = true;
+        }
         // Keep the learned schedule current as new activity arrives.
         let _ = umcore::engine::refresh_learned_schedule(&state.db(), now);
         if tasks_rt::adaptive_pass(app, state, now) {

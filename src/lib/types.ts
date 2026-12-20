@@ -376,6 +376,7 @@ export interface ImportRecord {
   importedAt: string;
   durationMs: number;
   summary: ImportSummary;
+  lastSyncedAt: string | null;
 }
 
 export interface InsightsBundle {

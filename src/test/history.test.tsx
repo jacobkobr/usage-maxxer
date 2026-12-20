@@ -28,7 +28,8 @@ describe("HistoryImport", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Import history" }));
     await waitFor(() => expect(screen.getByText(/60 days of Codex totals/)).toBeInTheDocument());
     expect(screen.getByText(/14 days of Claude Code activity/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Import again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync now" })).toBeInTheDocument();
+    expect(screen.getByText(/Syncs automatically each new day/)).toBeInTheDocument();
   });
 
   it("shows errors", async () => {

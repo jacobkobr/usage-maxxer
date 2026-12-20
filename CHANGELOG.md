@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Insights: tokens per day and recent exhaustion times.
 - "Advanced" disclosures for detail-heavy settings, provider details, recommendation math and task options.
 
+- **History stays in sync:** after the first import, new and changed Codex and Claude Code logs, plus Codex daily totals, are pulled in automatically once per new day. Only modified files are re-read.
 - **Automatic work schedule:** learned from the times of day you actually work, applied to every day and updated as you use the tools. Switch to Manual at any time.
 
 ### Changed

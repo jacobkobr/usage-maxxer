@@ -335,6 +335,45 @@ fn scan_parallel<T: Send + Default>(
     acc
 }
 
+/// Files under `dirs` modified at or after `since` (all files if `None`).
+/// Used for incremental sync: unchanged logs are never re-read.
+pub fn files_modified_since(
+    dirs: &[PathBuf],
+    since: Option<std::time::SystemTime>,
+) -> Vec<PathBuf> {
+    let all = jsonl_files(dirs);
+    match since {
+        None => all,
+        Some(t) => all
+            .into_iter()
+            .filter(|p| {
+                std::fs::metadata(p)
+                    .and_then(|m| m.modified())
+                    .map(|m| m >= t)
+                    .unwrap_or(true)
+            })
+            .collect(),
+    }
+}
+
+pub fn scan_codex_files(files: &[PathBuf]) -> CodexScan {
+    scan_parallel(files, scan_codex_file, |a, b| {
+        a.readings.extend(b.readings);
+        a.activity.extend(b.activity);
+        a.files += b.files;
+        a.bytes += b.bytes;
+    })
+}
+
+pub fn scan_claude_files(files: &[PathBuf]) -> ClaudeScan {
+    scan_parallel(files, scan_claude_file, |a, b| {
+        a.activity.extend(b.activity);
+        a.responses.extend(b.responses);
+        a.files += b.files;
+        a.bytes += b.bytes;
+    })
+}
+
 pub fn scan_codex(dirs: &[PathBuf]) -> CodexScan {
     scan_parallel(&jsonl_files(dirs), scan_codex_file, |a, b| {
         a.readings.extend(b.readings);
@@ -383,6 +422,7 @@ pub fn apply(
     claude: ClaudeScan,
     codex_tokens: Option<Vec<(NaiveDate, u64)>>,
     tz: Tz,
+    claude_tokens_from: Option<NaiveDate>,
 ) -> crate::db::Result<ImportSummary> {
     let mut s = ImportSummary {
         codex_readings: codex.readings.len(),
@@ -408,6 +448,12 @@ pub fn apply(
     let mut seen = HashSet::new();
     let mut claude_days: BTreeMap<NaiveDate, u64> = BTreeMap::new();
     for (id, at, tokens) in claude.responses {
+        let day = at.with_timezone(&tz).date_naive();
+        // Incremental syncs only rescan recently modified files, so only days
+        // from the sync window are complete; earlier days keep their totals.
+        if claude_tokens_from.is_some_and(|from| day < from) {
+            continue;
+        }
         if seen.insert(id) {
             *claude_days
                 .entry(at.with_timezone(&tz).date_naive())
@@ -515,7 +561,7 @@ not json at all
             "nested timestamps inside content are ignored"
         );
         let mut db = Db::open_in_memory().unwrap();
-        let s = apply(&mut db, CodexScan::default(), scan, None, Tz::UTC).unwrap();
+        let s = apply(&mut db, CodexScan::default(), scan, None, Tz::UTC, None).unwrap();
         assert_eq!(s.claude_active_days, 2);
         let tokens = db.daily_tokens(NaiveDate::MIN).unwrap();
         assert_eq!(tokens.len(), 1);
@@ -524,6 +570,39 @@ not json at all
             "deduped by message id, cache reads excluded"
         );
         assert!(!s.notes.is_empty());
+    }
+
+    #[test]
+    fn incremental_selection_and_token_cutoff() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "projects/a/old.jsonl", CLAUDE_LOG);
+        let future = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        assert!(files_modified_since(&[dir.path().join("projects")], Some(future)).is_empty());
+        assert_eq!(
+            files_modified_since(&[dir.path().join("projects")], None).len(),
+            1
+        );
+        // Days before the cutoff keep their stored totals.
+        let mut db = Db::open_in_memory().unwrap();
+        db.set_daily_tokens(
+            ProviderId::Claude,
+            NaiveDate::from_ymd_opt(2026, 11, 2).unwrap(),
+            SOURCE_CLAUDE_TRANSCRIPTS,
+            999,
+        )
+        .unwrap();
+        let scan = scan_claude_files(&files_modified_since(&[dir.path().join("projects")], None));
+        apply(
+            &mut db,
+            CodexScan::default(),
+            scan,
+            None,
+            Tz::UTC,
+            NaiveDate::from_ymd_opt(2026, 11, 3),
+        )
+        .unwrap();
+        let t = db.daily_tokens(NaiveDate::MIN).unwrap();
+        assert_eq!(t[0].tokens, 999, "pre-cutoff day untouched");
     }
 
     #[test]
@@ -538,6 +617,7 @@ not json at all
             ClaudeScan::default(),
             Some(tokens.clone()),
             Tz::UTC,
+            None,
         )
         .unwrap();
         assert_eq!(s1.codex_rows_added, 3);
@@ -549,6 +629,7 @@ not json at all
             ClaudeScan::default(),
             Some(tokens),
             Tz::UTC,
+            None,
         )
         .unwrap();
         assert_eq!(s2.codex_rows_added, 0, "re-import adds nothing");

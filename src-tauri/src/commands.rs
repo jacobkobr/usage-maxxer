@@ -897,9 +897,13 @@ pub fn sim_advance(
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportRecord {
+    /// When the full (first) import ran.
     pub imported_at: DateTime<Utc>,
     pub duration_ms: u64,
     pub summary: umcore::history_import::ImportSummary,
+    /// Last automatic incremental sync (new or changed logs only).
+    #[serde(default)]
+    pub last_synced_at: Option<DateTime<Utc>>,
 }
 
 #[tauri::command]
@@ -907,19 +911,48 @@ pub fn history_import_status(state: State<'_, Shared>) -> Option<ImportRecord> {
     state.db().get_pref("history_import").ok().flatten()
 }
 
-/// One click: scan local Codex/Claude logs, fetch Codex's daily totals, and
-/// import everything (idempotent).
-#[tauri::command]
-pub async fn import_history(app: AppHandle, state: State<'_, Shared>) -> CmdResult<ImportRecord> {
+/// Full import (button) or incremental sync (background, only after a first
+/// import). Incremental runs happen once per new local day, re-read only
+/// logs modified since the start of the previous sync's day, refresh Codex
+/// daily totals, and never duplicate data.
+pub async fn run_import(state: &Shared, incremental: bool) -> CmdResult<Option<ImportRecord>> {
     use umcore::history_import as hi;
     if state.simulated {
         return Err("History import is disabled in simulation mode.".into());
     }
+    let prev: Option<ImportRecord> = state.db().get_pref("history_import").ok().flatten();
+    if incremental && prev.is_none() {
+        return Ok(None);
+    }
+    // Automatic syncs run once per new local day.
+    if incremental {
+        let tz = resolve_tz(
+            state
+                .db()
+                .effective_schedule(None)
+                .ok()
+                .and_then(|s| s.timezone)
+                .as_deref(),
+        );
+        let today = state.now().with_timezone(&tz).date_naive();
+        let last = prev.as_ref().map(|p| {
+            p.last_synced_at
+                .unwrap_or(p.imported_at)
+                .with_timezone(&tz)
+                .date_naive()
+        });
+        if last.is_some_and(|d| d >= today) {
+            return Ok(None);
+        }
+    }
     let started = std::time::Instant::now();
     let now = state.now();
+    let last_tokens: Option<DateTime<Utc>> =
+        state.db().get_pref("codex_tokens_synced_at").ok().flatten();
+    let want_tokens = !incremental || last_tokens.is_none_or(|t| now - t >= Duration::hours(12));
     let codex_tokens = {
         let exe = state.runtime().codex_exe.clone();
-        if exe.is_some() {
+        if want_tokens && exe.is_some() {
             let mut m = state.codex.lock().await;
             m.set_executable(exe);
             m.read_token_usage(now).await.ok()
@@ -927,10 +960,8 @@ pub async fn import_history(app: AppHandle, state: State<'_, Shared>) -> CmdResu
             None
         }
     };
-    let shared = state.inner().clone();
-    let record = tauri::async_runtime::spawn_blocking(move || -> CmdResult<ImportRecord> {
-        let codex = hi::scan_codex(&hi::codex_log_dirs());
-        let claude = hi::scan_claude(&hi::claude_log_dirs());
+    let shared = state.clone();
+    tauri::async_runtime::spawn_blocking(move || -> CmdResult<Option<ImportRecord>> {
         let tz = resolve_tz(
             shared
                 .db()
@@ -939,20 +970,55 @@ pub async fn import_history(app: AppHandle, state: State<'_, Shared>) -> CmdResu
                 .and_then(|s| s.timezone)
                 .as_deref(),
         );
+        // Incremental window: from local midnight of the previous sync, so
+        // every day from there on is re-read completely.
+        let cutoff_day = prev.as_ref().filter(|_| incremental).map(|p| {
+            (p.last_synced_at.unwrap_or(p.imported_at) - Duration::minutes(10))
+                .with_timezone(&tz)
+                .date_naive()
+        });
+        let since = cutoff_day.map(|d| {
+            let t = local_to_utc(tz, d.and_time(NaiveTime::MIN));
+            std::time::UNIX_EPOCH + std::time::Duration::from_secs(t.timestamp().max(0) as u64)
+        });
+        let codex = hi::scan_codex_files(&hi::files_modified_since(&hi::codex_log_dirs(), since));
+        let claude =
+            hi::scan_claude_files(&hi::files_modified_since(&hi::claude_log_dirs(), since));
+        let tokens_ok = codex_tokens.is_some();
         let mut db = shared.db();
-        let summary = hi::apply(&mut db, codex, claude, codex_tokens, tz).map_err(err)?;
-        let rec = ImportRecord {
-            imported_at: now,
-            duration_ms: started.elapsed().as_millis() as u64,
-            summary,
+        let summary =
+            hi::apply(&mut db, codex, claude, codex_tokens, tz, cutoff_day).map_err(err)?;
+        let rec = match (incremental, prev) {
+            (true, Some(p)) => ImportRecord {
+                last_synced_at: Some(now),
+                ..p
+            },
+            _ => ImportRecord {
+                imported_at: now,
+                duration_ms: started.elapsed().as_millis() as u64,
+                summary,
+                last_synced_at: Some(now),
+            },
         };
         db.set_pref("history_import", &rec).map_err(err)?;
-        // Imported activity immediately shapes the learned schedule.
+        if tokens_ok {
+            db.set_pref("codex_tokens_synced_at", &now).map_err(err)?;
+        }
+        // New activity immediately reshapes the learned schedule.
         let _ = engine::refresh_learned_schedule(&db, now);
-        Ok(rec)
+        Ok(Some(rec))
     })
     .await
-    .map_err(err)??;
+    .map_err(err)?
+}
+
+/// One click: scan local Codex/Claude logs, fetch Codex's daily totals, and
+/// import everything. Afterwards the service keeps it in sync automatically.
+#[tauri::command]
+pub async fn import_history(app: AppHandle, state: State<'_, Shared>) -> CmdResult<ImportRecord> {
+    let rec = run_import(state.inner(), false)
+        .await?
+        .ok_or("import failed")?;
     changed(&app, &state);
-    Ok(record)
+    Ok(rec)
 }

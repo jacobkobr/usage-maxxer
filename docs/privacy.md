@@ -15,7 +15,7 @@ usage-maxxer is local-first. There is no account, server, telemetry, analytics o
 - **Codex session logs** (`~/.codex/sessions`, `archived_sessions`): the rate-limit readings recorded with each response.
 - **Claude Code transcripts** (`~/.claude/projects`): message timestamps and token counts.
 
-The local files also contain your conversations. Each line is parsed into a struct that names only `timestamp`, `type`, the rate-limit numbers and token counts. Every other field, including message content, paths and the `credential` field in transcripts, is skipped by the parser and never held or stored. Imports are idempotent.
+The local files also contain your conversations. Each line is parsed into a struct that names only `timestamp`, `type`, the rate-limit numbers and token counts. Every other field, including message content, paths and the `credential` field in transcripts, is skipped by the parser and never held or stored. Imports are idempotent. After the first import, the app syncs once per new day, re-reading only files modified since the previous sync day.
 
 ## What is stored (locally, in SQLite)
 
