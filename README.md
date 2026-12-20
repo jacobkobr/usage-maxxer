@@ -22,7 +22,7 @@ With a task at 7 AM
           |---------- your day -----------|  3 windows
 ```
 
-Same hours, same plan, but three allowances touch your workday instead of two, and the first reset comes at noon instead of 2.
+Three windows overlap your workday instead of two, and the first reset is at noon instead of 2 PM.
 
 ## What it does
 
