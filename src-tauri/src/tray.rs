@@ -254,11 +254,60 @@ pub fn popover_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let app2 = app.clone();
     w.on_window_event(move |e| {
         if let tauri::WindowEvent::Focused(false) = e {
-            hide_popover(&app2);
+            // On Windows the webview taking focus (first load, or the window
+            // being shown from a tray click) fires a spurious blur. Re-check
+            // shortly afterwards and ignore blurs right after opening.
+            let app3 = app2.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                let recently_shown = POPOVER_SHOWN_AT
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(600));
+                if recently_shown {
+                    // Give the webview time to settle, then decide on real focus.
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                }
+                let focused = app3
+                    .get_webview_window(POPOVER)
+                    .is_some_and(|w| is_active(&w));
+                if !focused {
+                    hide_popover(&app3);
+                }
+            });
         }
     });
     Ok(w)
 }
+
+/// Whether the window is the active (foreground) window. On Windows this
+/// uses activation rather than keyboard focus, which moves into the webview
+/// child and would otherwise look like the user clicked away.
+fn is_active(w: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetAncestor, GetForegroundWindow, GA_ROOT,
+        };
+        if let Ok(h) = w.hwnd() {
+            // SAFETY: plain Win32 queries on window handles.
+            let fg = unsafe { GetForegroundWindow() };
+            if fg.is_null() {
+                return false;
+            }
+            let root = unsafe { GetAncestor(fg, GA_ROOT) };
+            return root as isize == h.0 as isize || fg as isize == h.0 as isize;
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        w.is_focused().unwrap_or(false)
+    }
+}
+
+/// When the popover was last shown (for ignoring spurious blur events).
+static POPOVER_SHOWN_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 pub fn hide_popover(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(POPOVER) {
@@ -305,6 +354,7 @@ fn toggle_popover(app: &AppHandle, tray_rect: (f64, f64, f64, f64)) {
         return;
     }
     position_popover(app, &w, tray_rect);
+    *POPOVER_SHOWN_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     let _ = w.show();
     let _ = w.set_focus();
     update_visibility(app);
