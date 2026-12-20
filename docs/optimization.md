@@ -21,6 +21,17 @@ Documented behavior is modeled directly:
 - **Window lifecycle:** a window opens on the first demand when none is active, and resets at its scheduled time.
 - **Blocked:** work minutes that can't be served become *lost minutes*. A task that can't be served is flagged as `task_blocked`.
 
+## Learned work hours (automatic schedule)
+
+By default the schedule is **Automatic** (`schedule_learn.rs`). It learns *when in the day* you work from activity, whether observed live or imported from history, and applies those hours to **every day**. You might start working on any day, so short-term windows are primed daily rather than only on "work days".
+
+- Activity is pooled into half-hour slots across the last 42 days, counting **only days you were active**, so idle days don't dilute the hours.
+- Recent days weigh more (21-day half-life).
+- A slot is work time if it was active on at least 30% of active days.
+- Gaps of up to one hour are bridged, and sessions shorter than one hour are dropped. A session running to midnight that continues after it becomes one overnight session.
+- At least 5 active days are required; until then the manual schedule is used.
+- The schedule is re-learned hourly and immediately after an import. Switching to **Manual** (or "Edit manually", which copies the learned hours) uses your own schedule instead. Provider-specific manual schedules always take precedence.
+
 ## Learned consumption profile
 
 Providers report percentages, not events. Consumption is reconstructed from *increases* between consecutive observations of the same window instance; a new instance starts from zero at `reset − duration`. When an increase spans a long gap, it is attributed to the observed activity buckets inside that gap, so idle hours aren't charged.

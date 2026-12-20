@@ -189,6 +189,24 @@ pub fn dashboard(
     })
 }
 
+/// Re-learn the work schedule from the last six weeks of activity and store
+/// it. Returns the new schedule, or `None` if there isn't enough activity.
+pub fn refresh_learned_schedule(
+    db: &Db,
+    now: DateTime<Utc>,
+) -> crate::db::Result<Option<crate::schedule_learn::LearnedSchedule>> {
+    use crate::schedule_learn::{learn_schedule, LearnParams};
+    let params = LearnParams::default();
+    let manual_tz = db.work_schedule("default")?.and_then(|s| s.timezone);
+    let tz = resolve_tz(manual_tz.as_deref());
+    let activity = db.activity(None, now - Duration::days(params.lookback_days + 2), now)?;
+    let learned = learn_schedule(&activity, tz, manual_tz, now, &params);
+    if learned.is_some() {
+        db.set_learned_schedule(learned.as_ref())?;
+    }
+    Ok(learned)
+}
+
 pub fn work_hour_matrix(sched: &schedule::WorkSchedule) -> [[bool; 24]; 7] {
     let mut m = [[false; 24]; 7];
     for (d, day) in sched.days.iter().enumerate() {

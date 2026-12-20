@@ -134,6 +134,9 @@ pub struct ScheduleBundle {
     pub availability: AvailabilityState,
     pub effective_timezone: String,
     pub system_timezone: String,
+    /// Automatic (learned) or manual; applies to the shared schedule.
+    pub mode: umcore::schedule_learn::ScheduleMode,
+    pub learned: Option<umcore::schedule_learn::LearnedSchedule>,
 }
 
 fn check_scope(scope: &str) -> CmdResult<()> {
@@ -160,7 +163,29 @@ pub fn get_schedule(state: State<'_, Shared>, scope: String) -> CmdResult<Schedu
         schedule,
         overrides: db.overrides("default").map_err(err)?,
         availability: db.availability().map_err(err)?,
+        mode: db.schedule_mode().map_err(err)?,
+        learned: db.learned_schedule().map_err(err)?,
     })
+}
+
+/// Switch between the learned (automatic) and manual schedule. Switching to
+/// automatic re-learns immediately.
+#[tauri::command]
+pub fn set_schedule_mode(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    mode: umcore::schedule_learn::ScheduleMode,
+) -> CmdResult<()> {
+    let now = state.now();
+    {
+        let db = state.db();
+        db.set_schedule_mode(mode).map_err(err)?;
+        if mode == umcore::schedule_learn::ScheduleMode::Auto {
+            engine::refresh_learned_schedule(&db, now).map_err(err)?;
+        }
+    }
+    changed(&app, &state);
+    Ok(())
 }
 
 #[tauri::command]
@@ -922,6 +947,8 @@ pub async fn import_history(app: AppHandle, state: State<'_, Shared>) -> CmdResu
             summary,
         };
         db.set_pref("history_import", &rec).map_err(err)?;
+        // Imported activity immediately shapes the learned schedule.
+        let _ = engine::refresh_learned_schedule(&db, now);
         Ok(rec)
     })
     .await

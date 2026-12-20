@@ -11,8 +11,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - Insights: tokens per day and recent exhaustion times.
 - "Advanced" disclosures for detail-heavy settings, provider details, recommendation math and task options.
 
+- **Automatic work schedule:** learned from the times of day you actually work, applied to every day and updated as you use the tools. Switch to Manual at any time.
+
 ### Changed
 
+- New tasks default to every day, so short-term windows are primed even on days with no planned work.
+- The main window is created off the main thread, which fixes buttons that didn't open it.
 - The toggle switch knob now stays inside its track.
 
 ### Added (initial)

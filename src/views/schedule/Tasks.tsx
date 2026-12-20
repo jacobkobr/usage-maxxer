@@ -17,7 +17,7 @@ export function newTask(): TaskDef {
     prompt: "",
     workingDir: null,
     timeMin: 8 * 60,
-    weekdays: [true, true, true, true, true, false, false],
+    weekdays: [true, true, true, true, true, true, true],
     timezone: null,
     mode: "assisted",
     bounds: [5 * 60, 9 * 60],

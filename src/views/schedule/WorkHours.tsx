@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Moon, Plus, X } from "lucide-react";
 import { api } from "../../lib/api";
 import { useAction, useLive } from "../../lib/hooks";
-import { WEEKDAYS, inputToMinute, minuteToInput } from "../../lib/format";
-import type { ScheduleOverride, WorkSchedule, WorkSession } from "../../lib/types";
+import { WEEKDAYS, inputToMinute, minuteLabel, minuteToInput } from "../../lib/format";
+import type { LearnedSchedule, ScheduleMode, ScheduleOverride, WorkSchedule, WorkSession } from "../../lib/types";
 import { Button, ErrorState, Field, IconButton, Panel, SectionHeader, Segmented, Skeleton, inputClass, cx } from "../../components/ui";
 
 type Scope = "default" | "claude" | "codex";
@@ -86,6 +86,20 @@ export function WorkHours() {
         {scope !== "default" && !bundle.data.isCustom && (
           <p className="mb-2 text-xs text-ink-2">Using the shared schedule. Save to give this provider its own hours.</p>
         )}
+        {scope === "default" && (
+          <ModeSwitch
+            mode={bundle.data.mode}
+            learned={bundle.data.learned}
+            onEditManually={(sched) => {
+              setDraft(structuredClone(sched));
+              void save.run(async () => {
+                await api.saveSchedule("default", sched);
+                await api.setScheduleMode("manual");
+              });
+            }}
+          />
+        )}
+        {(scope !== "default" || bundle.data.mode === "manual" || !bundle.data.learned) && (
         <Panel>
           <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
             <label htmlFor="tz" className="text-xs text-ink-2">
@@ -159,9 +173,72 @@ export function WorkHours() {
             </div>
           </div>
         </Panel>
+        )}
       </section>
       <Availability />
       <Overrides overrides={bundle.data.overrides} />
+    </div>
+  );
+}
+
+function sessionText(sessions: WorkSession[]): string {
+  return sessions.map((x) => `${minuteLabel(x.startMin)} – ${minuteLabel(x.endMin)}`).join(", ");
+}
+
+/** Automatic (learned from activity) vs manual schedule for all providers. */
+function ModeSwitch({
+  mode,
+  learned,
+  onEditManually,
+}: {
+  mode: ScheduleMode;
+  learned: LearnedSchedule | null;
+  onEditManually: (s: WorkSchedule) => void;
+}) {
+  const act = useAction();
+  const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+  return (
+    <div className="mb-3 flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <Segmented<ScheduleMode>
+          label="Schedule source"
+          value={mode}
+          onChange={(m) => void act.run(() => api.setScheduleMode(m))}
+          options={[
+            { value: "auto", label: "Automatic" },
+            { value: "manual", label: "Manual" },
+          ]}
+        />
+        <span className="text-xs text-ink-2">
+          {mode === "auto"
+            ? "Learned from the times of day you actually use Claude Code and Codex, and updated as you keep working. It applies to every day, since you might start on any day."
+            : "You set the hours yourself."}
+        </span>
+      </div>
+      {act.error && <p className="text-xs text-bad">{act.error}</p>}
+      {mode === "auto" && !learned && (
+        <p className="text-xs text-warn">
+          Not enough activity yet to learn your hours (needs about 5 active days). Using the manual schedule below until then. Importing
+          past history in Providers usually fixes this right away.
+        </p>
+      )}
+      {mode === "auto" && learned && (
+        <Panel>
+          <div className="flex items-center gap-4 px-4 py-3 text-[13px]">
+            <span className="w-28 text-ink-2">Every day</span>
+            <span className="tnum flex-1 font-medium">{sessionText(learned.schedule.days[0]?.sessions ?? [])}</span>
+          </div>
+          <div className="flex items-center gap-2 border-t border-line px-4 py-2.5">
+            <span className="text-xs text-ink-2">
+              Based on {learned.activeDays} active days ({fmt(learned.from)} – {fmt(learned.to)}), weighted toward recent weeks. Last updated{" "}
+              {new Date(learned.generatedAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.
+            </span>
+            <Button size="sm" className="ml-auto" onClick={() => onEditManually(learned.schedule)}>
+              Edit manually
+            </Button>
+          </div>
+        </Panel>
+      )}
     </div>
   );
 }

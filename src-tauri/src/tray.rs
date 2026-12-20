@@ -386,7 +386,20 @@ pub fn main_window(app: &AppHandle, section: Option<&str>) -> tauri::Result<Webv
     Ok(w)
 }
 
+/// Show (creating if needed) the main window.
+///
+/// Window creation is moved to a worker thread: building a webview from a
+/// synchronous command or an event callback blocks the main thread that
+/// WebView2 needs, which deadlocks on Windows.
 pub fn show_main(app: &AppHandle, section: Option<&str>) {
+    let app = app.clone();
+    let section = section.map(str::to_owned);
+    tauri::async_runtime::spawn(async move {
+        show_main_now(&app, section.as_deref());
+    });
+}
+
+fn show_main_now(app: &AppHandle, section: Option<&str>) {
     hide_popover(app);
     let existed = app.get_webview_window(MAIN).is_some();
     let Ok(w) = main_window(app, section) else {

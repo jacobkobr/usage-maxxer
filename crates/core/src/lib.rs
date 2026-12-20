@@ -17,5 +17,6 @@ pub mod process;
 pub mod providers;
 pub mod runner;
 pub mod schedule;
+pub mod schedule_learn;
 pub mod sim;
 pub mod tasks;

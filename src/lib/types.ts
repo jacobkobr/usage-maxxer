@@ -156,6 +156,18 @@ export interface ScheduleBundle {
   availability: AvailabilityState;
   effectiveTimezone: string;
   systemTimezone: string;
+  mode: ScheduleMode;
+  learned: LearnedSchedule | null;
+}
+
+export type ScheduleMode = "auto" | "manual";
+
+export interface LearnedSchedule {
+  schedule: WorkSchedule;
+  activeDays: number;
+  from: string;
+  to: string;
+  generatedAt: string;
 }
 
 export interface TaskDef {

@@ -91,6 +91,7 @@ pub fn run() {
             commands::sim_advance,
             commands::import_history,
             commands::history_import_status,
+            commands::set_schedule_mode,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

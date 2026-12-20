@@ -9,6 +9,7 @@
 
 use crate::model::{DataSource, ProviderId, UsageSnapshot, UsageWindow, WindowKind};
 use crate::schedule::{AvailabilityState, ScheduleOverride, WorkSchedule};
+use crate::schedule_learn::{LearnedSchedule, ScheduleMode};
 use crate::tasks::{SchedulingMode, TaskAction, TaskDef, TaskTemplate};
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -593,13 +594,44 @@ impl Db {
     }
 
     /// Effective schedule for a provider: provider-specific if set, else default.
+    /// Effective schedule for a provider: a provider-specific manual
+    /// schedule if set; otherwise the learned schedule in automatic mode
+    /// (when one exists); otherwise the manual default.
     pub fn effective_schedule(&self, provider: Option<ProviderId>) -> Result<WorkSchedule> {
         if let Some(p) = provider {
             if let Some(s) = self.work_schedule(p.as_str())? {
                 return Ok(s);
             }
         }
+        if self.schedule_mode()? == ScheduleMode::Auto {
+            if let Some(l) = self.learned_schedule()? {
+                return Ok(l.schedule);
+            }
+        }
         Ok(self.work_schedule("default")?.unwrap_or_default())
+    }
+
+    pub fn schedule_mode(&self) -> Result<ScheduleMode> {
+        Ok(self.get_pref("schedule_mode")?.unwrap_or_default())
+    }
+
+    pub fn set_schedule_mode(&self, mode: ScheduleMode) -> Result<()> {
+        self.set_pref("schedule_mode", &mode)
+    }
+
+    pub fn learned_schedule(&self) -> Result<Option<LearnedSchedule>> {
+        self.get_pref("learned_schedule")
+    }
+
+    pub fn set_learned_schedule(&self, l: Option<&LearnedSchedule>) -> Result<()> {
+        match l {
+            Some(l) => self.set_pref("learned_schedule", l),
+            None => {
+                self.conn
+                    .execute("DELETE FROM preferences WHERE key = 'learned_schedule'", [])?;
+                Ok(())
+            }
+        }
     }
 
     pub fn overrides(&self, scope: &str) -> Result<Vec<ScheduleOverride>> {
