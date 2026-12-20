@@ -170,13 +170,13 @@ export function Toggle({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cx(
-          "relative mt-0.5 h-[18px] w-8 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50",
+          "relative mt-0.5 h-[18px] w-8 shrink-0 rounded-full p-0 transition-colors duration-150 disabled:opacity-50",
           checked ? "bg-accent" : "bg-line-strong",
         )}
       >
         <span
           className={cx(
-            "absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-transform duration-150",
+            "absolute left-0 top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-transform duration-150",
             checked ? "translate-x-[16px]" : "translate-x-[2px]",
           )}
         />
