@@ -229,7 +229,16 @@ pub fn learned_profile(
     let p = build_profile(provider, &segs, &activity, tz, now, &params);
     if p.cold_start {
         let sched = db.effective_schedule(Some(provider))?;
-        let mut cold = HourlyProfile::cold_start(&work_hour_matrix(&sched));
+        // Prefer when you actually worked (e.g. imported history) over the
+        // configured schedule.
+        let mut cold = HourlyProfile::cold_start_from_activity(
+            &activity,
+            provider,
+            tz,
+            now,
+            params.lookback_days,
+        )
+        .unwrap_or_else(|| HourlyProfile::cold_start(&work_hour_matrix(&sched)));
         cold.days_observed = p.days_observed;
         cold.weekly_per_short = p.weekly_per_short;
         return Ok(cold);

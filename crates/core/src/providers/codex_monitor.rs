@@ -132,13 +132,29 @@ impl CodexMonitor {
         result
     }
 
-    async fn poll_inner(&mut self, now: DateTime<Utc>) -> Result<CodexUsage, CodexError> {
+    async fn ensure_server(&mut self) -> Result<(), CodexError> {
         let exe = self.exe.clone().ok_or(CodexError::NotInstalled)?;
         if !self.is_running() {
             self.drop_server().await;
             self.server = Some(AppServer::spawn(&exe, codex::DEFAULT_REQUEST_TIMEOUT).await?);
             self.account = None;
         }
+        Ok(())
+    }
+
+    /// Account-wide daily token totals (provider-reported history).
+    pub async fn read_token_usage(
+        &mut self,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<(chrono::NaiveDate, u64)>, CodexError> {
+        self.ensure_server().await?;
+        self.last_activity = Some(now);
+        let server = self.server.as_ref().expect("server present");
+        codex::read_token_usage(&server.conn).await
+    }
+
+    async fn poll_inner(&mut self, now: DateTime<Utc>) -> Result<CodexUsage, CodexError> {
+        self.ensure_server().await?;
         let server = self.server.as_ref().expect("server present");
         self.last_activity = Some(now);
         if self.account.is_none() {

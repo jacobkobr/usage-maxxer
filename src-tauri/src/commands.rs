@@ -638,6 +638,7 @@ pub fn get_timeline(state: State<'_, Shared>, date: Option<NaiveDate>) -> CmdRes
 #[serde(rename_all = "camelCase")]
 pub struct InsightsBundle {
     pub insights: Insights,
+    pub daily_tokens: Vec<umcore::db::DailyTokens>,
     pub profiles: Vec<(ProviderId, HourlyProfile)>,
     pub timezone: String,
 }
@@ -670,8 +671,16 @@ pub fn get_insights(state: State<'_, Shared>, range_days: i64) -> CmdResult<Insi
                 .map(|pr| (*p, pr))
         })
         .collect();
+    let daily_tokens = db
+        .daily_tokens(
+            (now - Duration::days(range))
+                .with_timezone(&tz)
+                .date_naive(),
+        )
+        .map_err(err)?;
     Ok(InsightsBundle {
         insights,
+        daily_tokens,
         profiles,
         timezone: tz.name().to_owned(),
     })
@@ -856,4 +865,67 @@ pub fn sim_advance(
     state.poke();
     changed(&app, &state);
     Ok(state.now())
+}
+
+// ----- history import -------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRecord {
+    pub imported_at: DateTime<Utc>,
+    pub duration_ms: u64,
+    pub summary: umcore::history_import::ImportSummary,
+}
+
+#[tauri::command]
+pub fn history_import_status(state: State<'_, Shared>) -> Option<ImportRecord> {
+    state.db().get_pref("history_import").ok().flatten()
+}
+
+/// One click: scan local Codex/Claude logs, fetch Codex's daily totals, and
+/// import everything (idempotent).
+#[tauri::command]
+pub async fn import_history(app: AppHandle, state: State<'_, Shared>) -> CmdResult<ImportRecord> {
+    use umcore::history_import as hi;
+    if state.simulated {
+        return Err("History import is disabled in simulation mode.".into());
+    }
+    let started = std::time::Instant::now();
+    let now = state.now();
+    let codex_tokens = {
+        let exe = state.runtime().codex_exe.clone();
+        if exe.is_some() {
+            let mut m = state.codex.lock().await;
+            m.set_executable(exe);
+            m.read_token_usage(now).await.ok()
+        } else {
+            None
+        }
+    };
+    let shared = state.inner().clone();
+    let record = tauri::async_runtime::spawn_blocking(move || -> CmdResult<ImportRecord> {
+        let codex = hi::scan_codex(&hi::codex_log_dirs());
+        let claude = hi::scan_claude(&hi::claude_log_dirs());
+        let tz = resolve_tz(
+            shared
+                .db()
+                .effective_schedule(None)
+                .ok()
+                .and_then(|s| s.timezone)
+                .as_deref(),
+        );
+        let mut db = shared.db();
+        let summary = hi::apply(&mut db, codex, claude, codex_tokens, tz).map_err(err)?;
+        let rec = ImportRecord {
+            imported_at: now,
+            duration_ms: started.elapsed().as_millis() as u64,
+            summary,
+        };
+        db.set_pref("history_import", &rec).map_err(err)?;
+        Ok(rec)
+    })
+    .await
+    .map_err(err)??;
+    changed(&app, &state);
+    Ok(record)
 }

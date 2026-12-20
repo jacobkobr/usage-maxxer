@@ -6,6 +6,7 @@ import type {
   AppInfo,
   AppSettings,
   Dashboard,
+  ImportRecord,
   InsightsBundle,
   InstallPreview,
   ProviderDetail,
@@ -67,6 +68,8 @@ export const api = {
   simInfo: () => invoke<SimInfo>("sim_info"),
   simSetScenario: (scenario: Scenario) => invoke<void>("sim_set_scenario", { scenario }),
   simAdvance: (minutes: number) => invoke<string>("sim_advance", { minutes }),
+  importHistory: () => invoke<ImportRecord>("import_history"),
+  historyImportStatus: () => invoke<ImportRecord | null>("history_import_status"),
 };
 
 export function onStateChanged(cb: () => void): Promise<UnlistenFn> {

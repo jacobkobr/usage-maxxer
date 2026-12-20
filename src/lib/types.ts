@@ -5,7 +5,7 @@ export type ProviderId = "claude" | "codex";
 export type WindowKind = "short_term" | "weekly" | "other";
 export type WindowState = "active" | "reset" | "no_reset" | "unknown";
 export type Freshness = "live" | "recent" | "stale" | "unknown";
-export type DataSource = "claude_status_line" | "codex_app_server" | "codex_notification" | "simulation";
+export type DataSource = "claude_status_line" | "codex_app_server" | "codex_notification" | "simulation" | "codex_session_log";
 export type Support = "supported" | "unsupported" | "conditional";
 
 export type ConnectionState =
@@ -338,8 +338,37 @@ export interface HourlyProfile {
   coldStart: boolean;
 }
 
+export interface DailyTokens {
+  provider: ProviderId;
+  date: string;
+  source: "codex_account" | "claude_transcripts" | string;
+  tokens: number;
+}
+
+export interface ImportSummary {
+  codexReadings: number;
+  codexRowsAdded: number;
+  codexActiveDays: number;
+  codexTokenDays: number;
+  claudeMessages: number;
+  claudeActiveDays: number;
+  claudeTokenDays: number;
+  earliest: string | null;
+  latest: string | null;
+  filesScanned: number;
+  bytesScanned: number;
+  notes: string[];
+}
+
+export interface ImportRecord {
+  importedAt: string;
+  durationMs: number;
+  summary: ImportSummary;
+}
+
 export interface InsightsBundle {
   insights: Insights;
+  dailyTokens: DailyTokens[];
   profiles: [ProviderId, HourlyProfile][];
   timezone: string;
 }

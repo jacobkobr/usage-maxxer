@@ -156,3 +156,16 @@ fn monitor_merges_notifications_and_shuts_down_when_idle() {
         })
     });
 }
+
+#[test]
+fn reads_daily_token_history() {
+    with_mode("normal", || {
+        runtime().block_on(async {
+            let mut m = CodexMonitor::new(Some(mock_exe()));
+            let days = m.read_token_usage(now()).await.unwrap();
+            assert_eq!(days.len(), 2);
+            assert_eq!(days[1].1, 2000);
+            m.shutdown().await;
+        })
+    });
+}

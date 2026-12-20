@@ -3,7 +3,7 @@ import { api } from "../../lib/api";
 import { useAction, useLive } from "../../lib/hooks";
 import { minuteLabel, providerName } from "../../lib/format";
 import type { AppSettings, Recommendation, TaskRecommendation } from "../../lib/types";
-import { Badge, Button, EmptyState, ErrorState, Field, Panel, SectionHeader, Skeleton, inputClass } from "../../components/ui";
+import { Advanced, Badge, Button, EmptyState, ErrorState, Field, Panel, SectionHeader, Skeleton, inputClass } from "../../components/ui";
 
 export function Recommendations() {
   const recs = useLive(api.recommendations);
@@ -48,23 +48,27 @@ function RecommendationCard({ r }: { r: TaskRecommendation }) {
       ) : (
         <>
           <p className="mt-2 text-xs text-ink-2">{rec.explanation}</p>
-          <div className="mt-3 grid grid-cols-3 gap-3 text-[13px]">
+          <div className="mt-3 grid grid-cols-2 gap-3 text-[13px]">
             <Stat label={`Current (${minuteLabel(rec.baselineTimeMin)})`} value={`${Math.round(rec.baselineLostMinutes)} min`} />
             <Stat label={`Recommended (${minuteLabel(rec.recommendedTimeMin)})`} value={`${Math.round(rec.recommendedLostMinutes)} min`} />
-            <Stat label="Without this task" value={`${Math.round(rec.noTaskLostMinutes)} min`} />
           </div>
           <p className="mt-1 text-2xs text-ink-3">Expected working minutes lost over the next {rec.horizonDays} days (estimate).</p>
-          <CandidateChart rec={rec} />
-          {rec.rejected.length > 0 && (
-            <details className="mt-2 text-xs">
-              <summary className="cursor-pointer text-ink-2">Why other options were rejected ({rec.rejected.length})</summary>
-              <ul className="mt-1 list-disc pl-5 text-ink-2">
-                {rec.rejected.slice(0, 8).map((x, i) => (
-                  <li key={i}>{x.reason}</li>
-                ))}
-              </ul>
-            </details>
-          )}
+          <Advanced label="How this was calculated" className="mt-1">
+            <p className="text-xs text-ink-2">
+              Without this task: about {Math.round(rec.noTaskLostMinutes)} min. Confidence: {rec.confidence}.
+            </p>
+            <CandidateChart rec={rec} />
+            {rec.rejected.length > 0 && (
+              <>
+                <p className="mt-1 text-xs font-medium text-ink-2">Why other options were rejected</p>
+                <ul className="mt-1 list-disc pl-5 text-xs text-ink-2">
+                  {rec.rejected.slice(0, 8).map((x, i) => (
+                    <li key={i}>{x.reason}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </Advanced>
           {(rec.verdict === "change" || rec.verdict === "suggestion") && (
             <div className="mt-3 flex items-center gap-2">
               <Button size="sm" variant="primary" pending={act.pending} onClick={() => void act.run(() => api.applyRecommendation(r.taskId, rec.recommendedTimeMin))}>
@@ -174,7 +178,8 @@ function PlannerSettingsPanel() {
   if (!s) return null;
   const update = (patch: Partial<AppSettings["planner"]>) => void act.run(() => api.saveSettings({ ...s, planner: { ...s.planner, ...patch } }));
   return (
-    <section>
+    <Advanced label="Optimization settings">
+    <section className="mt-1">
       <SectionHeader title="Optimization settings" description="Recommendations below these thresholds are not shown as changes." />
       <Panel className="grid grid-cols-4 gap-4 p-4">
         <Field label="Minimum improvement (min / horizon)" htmlFor="p-min">
@@ -196,5 +201,6 @@ function PlannerSettingsPanel() {
         {act.error && <p className="col-span-4 text-xs text-bad">{act.error}</p>}
       </Panel>
     </section>
+    </Advanced>
   );
 }

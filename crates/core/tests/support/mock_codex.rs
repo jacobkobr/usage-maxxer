@@ -64,6 +64,12 @@ fn main() {
                     serde_json::json!({"id": id, "result": {"account": account, "requiresOpenaiAuth": true}}),
                 );
             }
+            ("account/usage/read", Some(id)) => reply(
+                &mut out,
+                serde_json::json!({"id": id, "result": {
+                "summary": {"lifetimeTokens": 3000},
+                "dailyUsageBuckets": [{"startDate": "2026-05-30", "tokens": 1000}, {"startDate": "2026-05-31", "tokens": 2000}]}}),
+            ),
             ("account/rateLimits/read", Some(id)) => match mode.as_str() {
                 "crash" => std::process::exit(3),
                 "malformed" => {

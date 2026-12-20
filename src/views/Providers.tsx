@@ -4,7 +4,8 @@ import { api } from "../lib/api";
 import { useAction, useLive, useNow } from "../lib/hooks";
 import { ago, connectionLabel, connectionTone } from "../lib/format";
 import type { Capabilities, InstallPreview, ProviderDetail, Support } from "../lib/types";
-import { Badge, Button, ErrorState, PageTitle, Panel, SectionHeader, Skeleton, StatusDot } from "../components/ui";
+import { Advanced, Badge, Button, ErrorState, PageTitle, Panel, SectionHeader, Skeleton, StatusDot } from "../components/ui";
+import { HistoryImport } from "../components/HistoryImport";
 
 export function Providers() {
   const list = useLive(api.providers);
@@ -23,6 +24,7 @@ export function Providers() {
       {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
       {!list.data && !list.error && <Skeleton className="h-48 w-full" />}
       <div className="flex flex-col gap-4">
+        {list.data && !list.data.some((d) => d.status.simulated) && <HistoryImport />}
         {list.data?.map((d) => (
           <ProviderPanel key={d.status.provider} d={d} now={now} />
         ))}
@@ -59,7 +61,14 @@ function ProviderPanel({ d, now }: { d: ProviderDetail; now: Date }) {
           {connectionLabel(s.connection)}
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-6 px-4 py-3">
+      {s.installed && (
+        <p className="px-4 pt-3 text-xs text-ink-2">
+          {s.version ? `Version ${s.version}` : "Installed"}
+          {s.plan ? ` · ${s.plan} plan` : ""} · last update {ago(s.lastObservationAt, now)}
+        </p>
+      )}
+      <Advanced label="Details" className="px-4">
+      <div className="grid grid-cols-2 gap-6 pb-3 pt-1">
         <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-[13px]">
           <dt className="text-ink-2">Installed</dt>
           <dd>{s.installed ? "Yes" : "Not found"}</dd>
@@ -87,6 +96,7 @@ function ProviderPanel({ d, now }: { d: ProviderDetail; now: Date }) {
           ))}
         </ul>
       </div>
+      </Advanced>
       {(s.connection.state === "error" || s.connection.state === "unsupported") && (
         <div className="px-4 pb-3">
           <ErrorState message={s.connection.detail} />

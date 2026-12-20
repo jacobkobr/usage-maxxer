@@ -134,6 +134,16 @@ const MIGRATIONS: &[&str] = &[
         sent_at INTEGER NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // v2: per-day token totals (provider-reported or estimated from local logs)
+    r#"
+    CREATE TABLE daily_tokens (
+        provider TEXT NOT NULL,
+        date TEXT NOT NULL,
+        source TEXT NOT NULL,
+        tokens INTEGER NOT NULL,
+        PRIMARY KEY (provider, date, source)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 pub struct Db {
@@ -278,6 +288,16 @@ pub struct ForecastRecord {
     pub predicted_exhaust_at: Option<DateTime<Utc>>,
     /// `exhausted`, `not_exhausted`, or `None` while pending.
     pub outcome: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyTokens {
+    pub provider: ProviderId,
+    pub date: NaiveDate,
+    /// `codex_account` (provider-reported) or `claude_transcripts` (local estimate).
+    pub source: String,
+    pub tokens: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -502,11 +522,12 @@ impl Db {
     ) -> Result<()> {
         let bucket = ts(at).div_euclid(ACTIVITY_BUCKET_SECS) * ACTIVITY_BUCKET_SECS;
         // Observed beats inferred for the same bucket.
-        self.conn.execute(
-            "INSERT INTO activity_events(provider, bucket, kind) VALUES (?1, ?2, ?3)
+        self.conn
+            .prepare_cached(
+                "INSERT INTO activity_events(provider, bucket, kind) VALUES (?1, ?2, ?3)
              ON CONFLICT(provider, bucket) DO UPDATE SET kind = CASE WHEN excluded.kind = 'observed' THEN 'observed' ELSE kind END",
-            params![provider.as_str(), bucket, enum_str(&kind)],
-        )?;
+            )?
+            .execute(params![provider.as_str(), bucket, enum_str(&kind)])?;
         Ok(())
     }
 
@@ -985,6 +1006,82 @@ impl Db {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
+    // ----- history import ----------------------------------------------
+
+    /// Insert a historical observation interval unless it overlaps one already
+    /// stored for the same window (re-imports are no-ops, live data wins).
+    pub fn insert_historical(&self, row: &ObservationRow) -> Result<bool> {
+        let overlaps: bool = self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM usage_observations WHERE provider = ?1 AND window_id = ?2
+                 AND first_seen_at <= ?4 AND last_seen_at >= ?3)",
+            )?
+            .query_row(
+                params![row.provider.as_str(), row.window_id, ts(row.first_seen_at), ts(row.last_seen_at)],
+                |r| r.get(0),
+            )?;
+        if overlaps {
+            return Ok(false);
+        }
+        self.conn
+            .prepare_cached(
+                "INSERT INTO usage_observations(provider, window_id, kind, duration_min, used_percent, reset_at,
+                    first_seen_at, last_seen_at, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?
+            .execute(params![
+                row.provider.as_str(),
+                row.window_id,
+                kind_str(row.kind),
+                row.duration_minutes,
+                row.used_percent,
+                row.reset_at.map(ts),
+                ts(row.first_seen_at),
+                ts(row.last_seen_at),
+                row.source.as_str()
+            ])?;
+        Ok(true)
+    }
+
+    /// Upsert a day's token total for a provider and source.
+    pub fn set_daily_tokens(
+        &self,
+        provider: ProviderId,
+        date: NaiveDate,
+        source: &str,
+        tokens: u64,
+    ) -> Result<()> {
+        self.conn
+            .prepare_cached(
+                "INSERT INTO daily_tokens(provider, date, source, tokens) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(provider, date, source) DO UPDATE SET tokens = excluded.tokens",
+            )?
+            .execute(params![
+                provider.as_str(),
+                date.to_string(),
+                source,
+                tokens.min(i64::MAX as u64) as i64
+            ])?;
+        Ok(())
+    }
+
+    pub fn daily_tokens(&self, from: NaiveDate) -> Result<Vec<DailyTokens>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT provider, date, source, tokens FROM daily_tokens WHERE date >= ?1 ORDER BY date")?;
+        let rows = st.query_map([from.to_string()], |r| {
+            let p: String = r.get(0)?;
+            let d: String = r.get(1)?;
+            Ok(DailyTokens {
+                provider: ProviderId::parse(&p).unwrap_or(ProviderId::Claude),
+                date: d.parse().unwrap_or_default(),
+                source: r.get(2)?,
+                tokens: r.get::<_, i64>(3)?.max(0) as u64,
+            })
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
     // ----- maintenance -------------------------------------------------
 
     pub fn apply_retention(&self, policy: &RetentionPolicy, now: DateTime<Utc>) -> Result<usize> {
@@ -1011,6 +1108,12 @@ impl Db {
         n += self
             .conn
             .execute("DELETE FROM task_runs WHERE scheduled_for < ?1", [run_cut])?;
+        let token_cut = (now - Duration::days(policy.observations_days.max(7)))
+            .date_naive()
+            .to_string();
+        n += self
+            .conn
+            .execute("DELETE FROM daily_tokens WHERE date < ?1", [token_cut])?;
         Ok(n)
     }
 
@@ -1025,7 +1128,7 @@ impl Db {
             "DELETE FROM usage_observations; DELETE FROM activity_events; DELETE FROM task_runs;
              DELETE FROM recommendations; DELETE FROM forecasts; DELETE FROM notification_log;
              DELETE FROM scheduled_tasks; DELETE FROM schedule_overrides; DELETE FROM work_schedules;
-             DELETE FROM preferences; DELETE FROM provider_config;",
+             DELETE FROM preferences; DELETE FROM provider_config; DELETE FROM daily_tokens;",
         )?;
         self.vacuum()
     }
@@ -1065,6 +1168,7 @@ impl Db {
             "activity": self.activity(None, far_past, far_future)?,
             "recommendations": self.recommendations(i64::MAX)?,
             "forecasts": self.forecasts(far_past)?,
+            "dailyTokens": self.daily_tokens(NaiveDate::MIN)?,
         }))
     }
 

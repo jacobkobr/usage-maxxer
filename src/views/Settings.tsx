@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { useAction, useLive } from "../lib/hooks";
 import { bytes } from "../lib/format";
 import type { AppSettings } from "../lib/types";
-import { Button, ErrorState, PageTitle, Panel, SectionHeader, Segmented, SettingRow, Skeleton, Toggle, inputClass, cx } from "../components/ui";
+import { Advanced, Button, ErrorState, PageTitle, Panel, SectionHeader, Segmented, SettingRow, Skeleton, Toggle, inputClass, cx } from "../components/ui";
 import { TimeInput } from "./schedule/WorkHours";
 import { brand } from "../brand";
 
@@ -110,7 +110,8 @@ export function Settings() {
           </Panel>
         </section>
 
-        <section>
+        <Advanced label="Advanced: scheduling and tracking">
+        <section className="mt-1">
           <SectionHeader title="Scheduling" />
           <Panel className="divide-y divide-line px-4">
             <SettingRow label="Skip tasks below short-term remaining" description="Protects your working time.">
@@ -126,16 +127,19 @@ export function Settings() {
             <Toggle label="Track Codex" checked={s.codexEnabled} onChange={(codexEnabled) => update({ codexEnabled })} />
           </Panel>
         </section>
+        </Advanced>
 
         <section>
           <SectionHeader title="Data" description="Everything is stored locally in a small SQLite database." />
           <Panel className="divide-y divide-line px-4">
+            <Advanced label="Retention">
             <SettingRow label="Keep usage history for">
               <NumberBox label="Usage retention" value={s.retention.observationsDays} min={7} max={730} suffix="days" onChange={(v) => update({ retention: { ...s.retention, observationsDays: v } })} />
             </SettingRow>
             <SettingRow label="Keep task history for">
               <NumberBox label="Task retention" value={s.retention.runsDays} min={7} max={1825} suffix="days" onChange={(v) => update({ retention: { ...s.retention, runsDays: v } })} />
             </SettingRow>
+            </Advanced>
             <SettingRow label="Export local data" description="All stored data as JSON.">
               <Button
                 size="sm"

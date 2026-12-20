@@ -82,6 +82,8 @@ pub enum DataSource {
     CodexNotification,
     /// Synthetic data from simulation mode.
     Simulation,
+    /// Imported from Codex's local session logs (`~/.codex/sessions`).
+    CodexSessionLog,
 }
 
 impl DataSource {
@@ -91,6 +93,7 @@ impl DataSource {
             DataSource::CodexAppServer => "codex_app_server",
             DataSource::CodexNotification => "codex_notification",
             DataSource::Simulation => "simulation",
+            DataSource::CodexSessionLog => "codex_session_log",
         }
     }
 
@@ -100,6 +103,7 @@ impl DataSource {
             "codex_app_server" => DataSource::CodexAppServer,
             "codex_notification" => DataSource::CodexNotification,
             "simulation" => DataSource::Simulation,
+            "codex_session_log" => DataSource::CodexSessionLog,
             _ => return None,
         })
     }

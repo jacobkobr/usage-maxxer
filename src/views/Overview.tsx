@@ -6,12 +6,14 @@ import type { TaskRecommendation } from "../lib/types";
 import { ProviderUsage } from "../components/usage";
 import { Badge, Button, EmptyState, ErrorState, PageTitle, Panel, SectionHeader, Skeleton } from "../components/ui";
 import type { Section } from "./MainWindow";
+import { HistoryImport } from "../components/HistoryImport";
 
 export function Overview({ onNavigate }: { onNavigate: (s: Section) => void }) {
   const dash = useLive(api.dashboard);
   const tasks = useLive(api.tasks);
   const recs = useLive(api.recommendations);
   const now = useNow(1000, dash.data?.simulated ? dash.data.now : null);
+  const imported = useLive(api.historyImportStatus);
 
   if (dash.error) return <ErrorState message={dash.error} onRetry={dash.reload} />;
   const d = dash.data;
@@ -50,6 +52,12 @@ export function Overview({ onNavigate }: { onNavigate: (s: Section) => void }) {
               </Panel>
             ))}
       </div>
+
+      {d && !d.simulated && !imported.loading && !imported.data && (
+        <div className="mt-3">
+          <HistoryImport compact />
+        </div>
+      )}
 
       <div className="mt-6 grid grid-cols-2 gap-3">
         <div>

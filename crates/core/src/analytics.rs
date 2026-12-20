@@ -175,6 +175,67 @@ impl HourlyProfile {
         }
     }
 
+    /// Cold-start profile shaped by *when you actually work*, taken from
+    /// activity history (e.g. imported transcripts), instead of a flat rate
+    /// over configured hours. Each hour's rate is the cold-start rate scaled
+    /// by how often that weekday-hour was active. Needs at least 5 active
+    /// days; otherwise `None`.
+    pub fn cold_start_from_activity(
+        activity: &[ActivityEvent],
+        provider: ProviderId,
+        tz: Tz,
+        now: DateTime<Utc>,
+        lookback_days: i64,
+    ) -> Option<Self> {
+        let since = now - Duration::days(lookback_days);
+        let mut active: std::collections::BTreeSet<(NaiveDate, u32)> =
+            std::collections::BTreeSet::new();
+        for a in activity
+            .iter()
+            .filter(|a| a.provider == provider && a.at >= since && a.at <= now)
+        {
+            let l = a.at.with_timezone(&tz);
+            active.insert((l.date_naive(), l.hour()));
+        }
+        let days: std::collections::BTreeSet<NaiveDate> = active.iter().map(|(d, _)| *d).collect();
+        if days.len() < 5 {
+            return None;
+        }
+        let first = *days.iter().next()?;
+        let today = now.with_timezone(&tz).date_naive();
+        let mut weekday_count = [0usize; 7];
+        let mut d = first;
+        while d < today {
+            weekday_count[d.weekday().num_days_from_monday() as usize] += 1;
+            d += Duration::days(1);
+        }
+        let mut hits = vec![[0usize; 24]; 7];
+        for (date, hour) in &active {
+            if *date < today {
+                hits[date.weekday().num_days_from_monday() as usize][*hour as usize] += 1;
+            }
+        }
+        let rate = (0..7)
+            .map(|wd| {
+                let mut row = [0.0; 24];
+                for (h, r) in row.iter_mut().enumerate() {
+                    if weekday_count[wd] > 0 {
+                        *r = COLD_START_RATE * hits[wd][h] as f64 / weekday_count[wd] as f64;
+                    }
+                }
+                row
+            })
+            .collect();
+        Some(Self {
+            rate,
+            days_observed: 0,
+            daily_cv: COLD_START_CV,
+            mean_active_day: 0.0,
+            weekly_per_short: None,
+            cold_start: true,
+        })
+    }
+
     pub fn rate_at(&self, tz: Tz, t: DateTime<Utc>) -> f64 {
         let l = t.with_timezone(&tz);
         self.rate[l.weekday().num_days_from_monday() as usize][l.hour() as usize]
@@ -690,6 +751,40 @@ mod tests {
         assert!(p.cold_start);
         assert_eq!(p.rate[0][9], COLD_START_RATE);
         assert_eq!(p.rate[0][10], 0.0);
+    }
+
+    #[test]
+    fn activity_shaped_cold_start() {
+        let tz: Tz = "UTC".parse().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 29, 0, 0, 0).unwrap(); // Monday
+                                                                       // Four weeks of weekday evening work (19:00-21:00), nothing else.
+        let mut act = Vec::new();
+        for d in 0..28 {
+            let day = now - Duration::days(28 - d);
+            if day.weekday().num_days_from_monday() < 5 {
+                for m in [0, 30, 60, 90] {
+                    act.push(ActivityEvent {
+                        provider: ProviderId::Claude,
+                        at: day + Duration::hours(19) + Duration::minutes(m),
+                        kind: ActivityKind::Observed,
+                    });
+                }
+            }
+        }
+        let p =
+            HourlyProfile::cold_start_from_activity(&act, ProviderId::Claude, tz, now, 42).unwrap();
+        assert!(p.cold_start);
+        assert!(
+            (p.rate[0][19] - COLD_START_RATE).abs() < 1e-9,
+            "every Monday active at 19h"
+        );
+        assert_eq!(p.rate[0][9], 0.0, "never active in the morning");
+        assert_eq!(p.rate[5][19], 0.0, "weekends idle");
+        assert!(
+            HourlyProfile::cold_start_from_activity(&act[..8], ProviderId::Claude, tz, now, 42)
+                .is_none(),
+            "too few days"
+        );
     }
 
     #[test]

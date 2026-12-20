@@ -5,7 +5,7 @@ import { api } from "../../lib/api";
 import { useAction, useLive, useNow } from "../../lib/hooks";
 import { WEEKDAYS_SHORT, ago, minuteLabel, providerName, relativeDayTime } from "../../lib/format";
 import type { RunStatus, SchedulingMode, TaskDef, TaskRun, TaskView } from "../../lib/types";
-import { Badge, Button, EmptyState, ErrorState, Field, Panel, SectionHeader, Segmented, Skeleton, Toggle, inputClass, cx } from "../../components/ui";
+import { Advanced, Badge, Button, EmptyState, ErrorState, Field, Panel, SectionHeader, Segmented, Skeleton, Toggle, inputClass, cx } from "../../components/ui";
 import { TimeInput } from "./WorkHours";
 
 export function newTask(): TaskDef {
@@ -316,7 +316,8 @@ export function TaskEditor({ initial, onDone }: { initial: TaskDef; onDone: () =
             </span>
           </div>
         )}
-        <div className="grid grid-cols-3 gap-4">
+        <Advanced>
+        <div className="grid grid-cols-3 gap-4 pt-1">
           <Field label="Estimated cost (% of window)" htmlFor="t-cost" hint="Measured runs refine this.">
             <input
               id="t-cost"
@@ -336,6 +337,7 @@ export function TaskEditor({ initial, onDone }: { initial: TaskDef; onDone: () =
             <input id="t-timeout" type="number" min={1} max={120} className={inputClass} value={t.timeoutMinutes} onChange={(e) => set({ timeoutMinutes: Number(e.target.value) })} />
           </Field>
         </div>
+        </Advanced>
         <Toggle label="Enabled" checked={t.enabled} onChange={(enabled) => set({ enabled })} />
         <div className="flex items-center gap-2 border-t border-line pt-3">
           {(invalid || save.error) && <span className="text-xs text-bad">{save.error ?? invalid}</span>}

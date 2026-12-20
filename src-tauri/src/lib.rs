@@ -89,6 +89,8 @@ pub fn run() {
             commands::sim_info,
             commands::sim_set_scenario,
             commands::sim_advance,
+            commands::import_history,
+            commands::history_import_status,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

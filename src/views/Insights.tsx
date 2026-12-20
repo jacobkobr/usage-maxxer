@@ -2,8 +2,9 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { useLive } from "../lib/hooks";
 import { WEEKDAYS_SHORT, minuteLabel, providerName } from "../lib/format";
-import type { DailyPoint, HourlyProfile, Insights as InsightsData, ProviderId } from "../lib/types";
-import { Button, EmptyState, ErrorState, PageTitle, Panel, SectionHeader, Segmented, Skeleton } from "../components/ui";
+import type { DailyTokens, HourlyProfile, Insights as InsightsData, ProviderId } from "../lib/types";
+import { Advanced, Button, EmptyState, ErrorState, PageTitle, Panel, SectionHeader, Segmented, Skeleton } from "../components/ui";
+import { HistoryImport } from "../components/HistoryImport";
 
 // Sequential blue ramp (light→dark on light surfaces; reversed on dark so
 // the strongest values stand out from the surface instead of sinking into it).
@@ -15,6 +16,7 @@ export function Insights() {
   const data = useLive(() => api.insights(range), [range]);
   const [table, setTable] = useState(false);
   const i = data.data?.insights;
+  const hasData = !!i && (i.daysWithData > 0 || (data.data?.dailyTokens.length ?? 0) > 0 || i.heatmap.some((row) => row.some((v) => v > 0)));
 
   return (
     <>
@@ -41,14 +43,17 @@ export function Insights() {
       />
       {data.error && <ErrorState message={data.error} onRetry={data.reload} />}
       {!i && !data.error && <Skeleton className="h-64 w-full" />}
-      {i && i.daysWithData === 0 && (
-        <Panel>
-          <EmptyState title="Not enough history yet">
-            Insights fill in as usage is observed. Claude Code data arrives while you work in a session; Codex is read every few minutes.
-          </EmptyState>
-        </Panel>
+      {i && !hasData && (
+        <div className="flex flex-col gap-3">
+          <Panel>
+            <EmptyState title="Not enough history yet">
+              Insights fill in as usage is observed. Claude Code data arrives while you work in a session; Codex is read every few minutes.
+            </EmptyState>
+          </Panel>
+          <HistoryImport compact />
+        </div>
       )}
-      {i && i.daysWithData > 0 && (table ? <InsightsTable i={i} /> : <InsightsCharts i={i} profiles={data.data!.profiles} />)}
+      {i && hasData && (table ? <InsightsTable i={i} /> : <InsightsCharts i={i} tokens={data.data!.dailyTokens} profiles={data.data!.profiles} />)}
     </>
   );
 }
@@ -59,7 +64,7 @@ function trend(curr: number, prev: number): string {
   return `${pct >= 0 ? "+" : ""}${pct}% vs previous period`;
 }
 
-function InsightsCharts({ i, profiles }: { i: InsightsData; profiles: [ProviderId, HourlyProfile][] }) {
+function InsightsCharts({ i, tokens, profiles }: { i: InsightsData; tokens: DailyTokens[]; profiles: [ProviderId, HourlyProfile][] }) {
   const totalInterrupt = i.providers.reduce((a, p) => a + p.interruptionMinutes, 0);
   return (
     <div className="flex flex-col gap-6">
@@ -87,11 +92,32 @@ function InsightsCharts({ i, profiles }: { i: InsightsData; profiles: [ProviderI
         <div className="grid grid-cols-2 gap-3">
           {(["claude", "codex"] as ProviderId[]).map((p) => (
             <Panel key={p} className="p-4">
-              <DailyBars provider={p} points={i.daily.filter((d) => d.provider === p)} days={i.rangeDays} />
+              <DayBars
+                provider={p}
+                values={i.daily.filter((d) => d.provider === p).map((d) => ({ date: d.date, value: d.shortTerm, lost: d.interruptionMinutes }))}
+                days={i.rangeDays}
+                unit="pts"
+              />
             </Panel>
           ))}
         </div>
       </section>
+
+      {tokens.length > 0 && (
+        <section>
+          <SectionHeader
+            title="Tokens per day"
+            description="Codex: reported by your account. Claude Code: estimated from local transcripts (input + output, excluding cache reads)."
+          />
+          <div className="grid grid-cols-2 gap-3">
+            {(["claude", "codex"] as ProviderId[]).map((p) => (
+              <Panel key={p} className="p-4">
+                <DayBars provider={p} values={tokens.filter((t) => t.provider === p).map((t) => ({ date: t.date, value: t.tokens }))} days={i.rangeDays} unit="tokens" />
+              </Panel>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-2 gap-3">
         <section>
@@ -101,12 +127,32 @@ function InsightsCharts({ i, profiles }: { i: InsightsData; profiles: [ProviderI
           </Panel>
         </section>
         <section>
+          <SectionHeader title="Exhaustion times" description="When an allowance ran out during the selected range." />
+          <Panel className="p-4">
+            {i.exhaustions.length === 0 ? (
+              <p className="text-xs text-ink-2">No exhaustions in this range.</p>
+            ) : (
+              <ul className="tnum flex max-h-[150px] flex-col gap-1 overflow-y-auto text-xs">
+                {[...i.exhaustions].reverse().slice(0, 20).map((e) => (
+                  <li key={`${e.provider}-${e.at}`} className="flex justify-between gap-3">
+                    <span>{providerName(e.provider)} · {new Date(e.at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                    <span className="text-ink-2">{e.workMinutesLost ? `${e.workMinutesLost} min of work lost` : "outside work hours"}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </section>
+      </div>
+
+      <Advanced label="More detail">
+      <div className="mt-1 flex flex-col gap-6">
+        <section>
           <SectionHeader title="Typical consumption by hour" description="Learned profile used for forecasts and recommendations (weekday average)." />
           <Panel className="p-4">
             <ProfileChart profiles={profiles} />
           </Panel>
         </section>
-      </div>
 
       <section>
         <SectionHeader title="Provider comparison" />
@@ -114,6 +160,8 @@ function InsightsCharts({ i, profiles }: { i: InsightsData; profiles: [ProviderI
           <ProviderTable i={i} />
         </Panel>
       </section>
+      </div>
+      </Advanced>
     </div>
   );
 }
@@ -128,17 +176,38 @@ function Tile({ label, value, sub }: { label: string; value: string; sub: string
   );
 }
 
-export function DailyBars({ provider, points, days }: { provider: ProviderId; points: DailyPoint[]; days: number }) {
+function compact(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(0)}k`;
+  return `${Math.round(n)}`;
+}
+
+/** Per-day bars for one provider (one series, so identity comes from the title). */
+export function DayBars({
+  provider,
+  values,
+  days,
+  unit,
+}: {
+  provider: ProviderId;
+  values: { date: string; value: number; lost?: number }[];
+  days: number;
+  unit: string;
+}) {
   const [hover, setHover] = useState<number | null>(null);
-  const end = new Date();
+  const byDate = new Map(values.map((v) => [v.date, v]));
+  const lastDate = values.reduce((m, v) => (v.date > m ? v.date : m), new Date().toLocaleDateString("en-CA"));
+  const end = new Date(`${lastDate}T12:00:00`);
   const series = Array.from({ length: days }, (_, k) => {
     const d = new Date(end.getTime() - (days - 1 - k) * 86400000).toLocaleDateString("en-CA");
-    return { date: d, value: points.find((p) => p.date === d)?.shortTerm ?? 0, lost: points.find((p) => p.date === d)?.interruptionMinutes ?? 0 };
+    const v = byDate.get(d);
+    return { date: d, value: v?.value ?? 0, lost: v?.lost ?? 0 };
   });
-  const max = Math.max(50, ...series.map((s) => s.value));
+  const max = Math.max(unit === "pts" ? 50 : 1, ...series.map((s) => s.value));
   const W = 400;
   const H = 126;
-  const L = 28;
+  const L = 34;
   const B = 16;
   const T = 8;
   const bw = (W - L) / days;
@@ -152,14 +221,16 @@ export function DailyBars({ provider, points, days }: { provider: ProviderId; po
           <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: color }} />
           {providerName(provider)}
         </span>
-        <span className="tnum text-xs text-ink-2">{Math.round(total)} pts total</span>
+        <span className="tnum text-xs text-ink-2">
+          {compact(total)} {unit} total
+        </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${providerName(provider)} daily consumption`} onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${providerName(provider)} ${unit} per day`} onMouseLeave={() => setHover(null)}>
         {[0, 0.5, 1].map((f) => (
           <g key={f}>
             <line x1={L} x2={W} y1={T + (H - B - T) * (1 - f) + 2} y2={T + (H - B - T) * (1 - f) + 2} stroke="var(--line)" strokeWidth={0.5} />
             <text x={L - 4} y={T + (H - B - T) * (1 - f) + 5} fontSize={9} textAnchor="end" fill="var(--ink-3)" className="tnum">
-              {Math.round(max * f)}
+              {compact(max * f)}
             </text>
           </g>
         ))}
@@ -182,7 +253,7 @@ export function DailyBars({ provider, points, days }: { provider: ProviderId; po
         </text>
       </svg>
       <div className="h-4 text-2xs text-ink-2" aria-live="polite">
-        {h ? `${h.date}: ${Math.round(h.value)} pts${h.lost ? ` · ${h.lost} min interrupted` : ""}` : points.length === 0 ? "No data in this range." : ""}
+        {h ? `${h.date}: ${compact(h.value)} ${unit}${h.lost ? ` · ${h.lost} min interrupted` : ""}` : values.length === 0 ? "No data in this range." : ""}
       </div>
     </div>
   );

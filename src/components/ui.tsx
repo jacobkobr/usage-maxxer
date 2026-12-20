@@ -1,5 +1,5 @@
 import { forwardRef, useId, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { AlertCircle, FlaskConical } from "lucide-react";
+import { AlertCircle, ChevronRight, FlaskConical } from "lucide-react";
 import type { Tone } from "../lib/format";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -257,6 +257,19 @@ export function SimulationBanner({ compact }: { compact?: boolean }) {
       <span className="font-medium">Simulation mode</span>
       <span className="text-ink-2">All data is synthetic. No provider is contacted.</span>
     </div>
+  );
+}
+
+/** Collapsed-by-default section for detail most people don't need. */
+export function Advanced({ label = "Advanced", children, className }: { label?: string; children: ReactNode; className?: string }) {
+  return (
+    <details className={cx("group", className)}>
+      <summary className="flex cursor-pointer list-none items-center gap-1 py-1.5 text-xs text-ink-2 hover:text-ink [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={12} aria-hidden className="transition-transform duration-150 group-open:rotate-90" />
+        {label}
+      </summary>
+      <div className="fade-in">{children}</div>
+    </details>
   );
 }
 

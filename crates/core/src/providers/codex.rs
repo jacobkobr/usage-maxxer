@@ -545,6 +545,37 @@ pub async fn read_rate_limits(
     parse_rate_limits(&v, now)
 }
 
+/// Daily token totals from `account/usage/read` (account-wide, provider-reported).
+pub fn parse_token_usage(v: &Value) -> Result<Vec<(chrono::NaiveDate, u64)>, CodexError> {
+    let obj = v
+        .as_object()
+        .ok_or_else(|| CodexError::Protocol("usage result is not an object".into()))?;
+    let Some(buckets) = obj.get("dailyUsageBuckets").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<_> = buckets
+        .iter()
+        .filter_map(|b| {
+            let date = b.get("startDate")?.as_str()?.get(..10)?.parse().ok()?;
+            let tokens = b
+                .get("tokens")
+                .and_then(|t| t.as_u64().or_else(|| t.as_str()?.parse().ok()))?;
+            Some((date, tokens))
+        })
+        .collect();
+    out.sort();
+    Ok(out)
+}
+
+pub async fn read_token_usage(
+    conn: &RpcConnection,
+) -> Result<Vec<(chrono::NaiveDate, u64)>, CodexError> {
+    let v = conn
+        .request("account/usage/read", json!({}), DEFAULT_REQUEST_TIMEOUT)
+        .await?;
+    parse_token_usage(&v)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,6 +718,22 @@ mod tests {
         assert!(!parse_account(&json!({"account": {"type": "apiKey"}}))
             .unwrap()
             .has_subscription_limits());
+    }
+
+    #[test]
+    fn token_usage_parsing() {
+        let v = json!({"summary": {"lifetimeTokens": 5}, "dailyUsageBuckets": [
+            {"startDate": "2026-12-19", "tokens": 1568567},
+            {"startDate": "2026-12-14", "tokens": "1203657"},
+            {"startDate": "bad", "tokens": 1}
+        ]});
+        let b = parse_token_usage(&v).unwrap();
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].0.to_string(), "2026-12-14");
+        assert_eq!(b[1].1, 1568567);
+        assert!(parse_token_usage(&json!({"dailyUsageBuckets": null}))
+            .unwrap()
+            .is_empty());
     }
 
     #[test]

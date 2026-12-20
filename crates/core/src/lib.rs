@@ -8,6 +8,7 @@ pub mod clock;
 pub mod db;
 pub mod engine;
 pub mod forecast;
+pub mod history_import;
 pub mod model;
 pub mod notify_rules;
 pub mod optimizer;
