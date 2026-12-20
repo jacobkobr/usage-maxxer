@@ -6,8 +6,6 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [0.1.0] - 2026-12-20
 
-First public release.
-
 ### Added
 
 - **Tray/menu-bar popover:** short-term and weekly usage for Claude Code and Codex, reset countdowns, exhaustion estimates, the next task, pause and refresh.
