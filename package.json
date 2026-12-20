@@ -1,0 +1,51 @@
+{
+  "name": "usage-maxxer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-first tray utility that tracks Claude Code and Codex usage windows and helps schedule work around them.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:mock": "tauri dev -- -- --simulate",
+    "tauri": "tauri",
+    "build": "tauri build",
+    "build:web": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "npm run test:web && npm run test:rust",
+    "test:web": "vitest run",
+    "test:rust": "cargo test --workspace",
+    "check": "npm run typecheck && npm run lint && npm run test:web && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "icons": "node scripts/generate-icon.mjs && tauri icon app-icon.png && node -e \"const fs=require('fs');for(const d of ['android','ios'])fs.rmSync('src-tauri/icons/'+d,{recursive:true,force:true});for(const f of fs.readdirSync('src-tauri/icons'))if(/^Square|^StoreLogo/.test(f))fs.rmSync('src-tauri/icons/'+f)\""
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "lucide-react": "^0.460.0",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9",
+    "@tailwindcss/vite": "^4",
+    "@tauri-apps/cli": "^2",
+    "@testing-library/jest-dom": "^6",
+    "@testing-library/react": "^16",
+    "@testing-library/user-event": "^14",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "eslint": "^9",
+    "eslint-plugin-react-hooks": "^5",
+    "globals": "^15",
+    "jsdom": "^25",
+    "tailwindcss": "^4",
+    "typescript": "~5.7",
+    "typescript-eslint": "^8",
+    "vite": "^7",
+    "vitest": "^3",
+    "vitest-axe": "^0.1.0"
+  }
+}

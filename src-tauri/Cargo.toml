@@ -1,0 +1,32 @@
+[package]
+name = "usage-maxxer"
+description = "Local-first tray utility for Claude Code and Codex usage windows"
+version.workspace = true
+repository.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+default-run = "usage-maxxer"
+
+[lib]
+name = "usage_maxxer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+umcore = { package = "usage-maxxer-core", path = "../crates/core" }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

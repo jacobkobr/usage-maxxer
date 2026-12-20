@@ -1,0 +1,15 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/schemas/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+coverage/
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*

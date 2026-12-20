@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+/* Semantic tokens. Components use these via Tailwind (bg-surface, text-ink…). */
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-claude: var(--claude);
+  --color-codex: var(--codex);
+  --text-2xs: 0.6875rem;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #f6f6f7;
+  --surface: #ffffff;
+  --raised: #fbfbfc;
+  --hover: #f0f0f2;
+  --line: #e6e6e9;
+  --line-strong: #d4d4d9;
+  --ink: #18181b;
+  --ink-2: #5d5d66;
+  --ink-3: #8b8b94;
+  --accent: #257de0;
+  --accent-ink: #ffffff;
+  /* Status (always paired with a label/icon). */
+  --ok: #1d8a3a;
+  --warn: #c88400;
+  --bad: #dc3c3d;
+  /* Provider identity (validated categorical slots 2 and 1). */
+  --claude: #f47230;
+  --codex: #257de0;
+  --track: #ececef;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #111113;
+  --surface: #18181b;
+  --raised: #1d1d21;
+  --hover: #232328;
+  --line: #2a2a30;
+  --line-strong: #3a3a42;
+  --ink: #ededf0;
+  --ink-2: #a1a1aa;
+  --ink-3: #71717a;
+  --accent: #338ced;
+  --accent-ink: #ffffff;
+  --ok: #2fb457;
+  --warn: #fbb315;
+  --bad: #ef5a5b;
+  --claude: #e76624;
+  --codex: #338ced;
+  --track: #2a2a30;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea,
+select,
+[data-selectable] {
+  user-select: text;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 8px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+.fade-in {
+  animation: fade-in 180ms var(--ease) both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+.bar-fill {
+  transition: width 200ms var(--ease), background-color 200ms var(--ease);
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--hover) 0%, var(--line) 50%, var(--hover) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 4px;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Unknown data: hatched track so it never reads as 0% or 100%. */
+.bar-unknown {
+  background-image: repeating-linear-gradient(135deg, var(--line-strong) 0 2px, transparent 2px 6px);
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .bar-fill {
+    background: Highlight !important;
+  }
+}
