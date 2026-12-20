@@ -64,6 +64,23 @@ For each enabled task:
 
 The UI shows the current vs recommended vs no-task numbers, the candidate curve and every rejected option with its reason.
 
+## Throughout-the-day planning (dynamic tasks)
+
+Dynamic tasks have no fixed time (`primer.rs`, `engine::plan_primer`). Every scheduler cycle (at most 15 s apart) the app simulates the next 24 hours from the current state and compares three options:
+
+- starting a window **now**;
+- starting it at each later 15-minute mark up to your next work block;
+- **not** starting one, so the window starts when you begin working.
+
+The task runs only when *now* is the best option and saves at least 10 expected minutes. Otherwise it shows the planned time or the reason it's idle.
+
+Guardrails:
+
+- It never runs while a window is active, whether observed or inferred from one of the app's own recent runs.
+- It only runs within the task's allowed hours and days, at most `max_runs_per_day` times.
+- It respects pause and the usual pre-flight checks.
+- Missed opportunities (computer off, no work that day) are not replayed. The next evaluation plans for your next block instead.
+
 ## Modes
 
 - **Manual:** never changed.

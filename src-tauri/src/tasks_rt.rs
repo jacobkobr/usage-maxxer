@@ -66,6 +66,30 @@ pub fn scheduler_tick(app: &AppHandle, state: &Shared, now: DateTime<Utc>) -> bo
             }
         }
     }
+    // Dynamic tasks: re-planned every cycle; run when now is the best moment.
+    for task in tasks
+        .iter()
+        .filter(|t| t.enabled && t.mode == SchedulingMode::Dynamic)
+    {
+        if state
+            .running_tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&task.id)
+        {
+            continue;
+        }
+        let plan = umcore::engine::plan_primer(&state.db(), task, now);
+        if let Ok(umcore::engine::TaskPlan {
+            decision: umcore::primer::PrimerDecision::RunNow { .. },
+            ..
+        }) = plan
+        {
+            let at = now - Duration::seconds(now.timestamp().rem_euclid(60));
+            start(app, state, task.clone(), at, "dynamic");
+            changed = true;
+        }
+    }
     let _ = state.db().set_pref("scheduler_last_check", &now);
     changed
 }
@@ -324,10 +348,9 @@ pub fn adaptive_pass(app: &AppHandle, state: &Shared, now: DateTime<Utc>) -> boo
     let _ = state.db().set_pref("adaptive_last_day", &today);
     let tasks = state.db().tasks().unwrap_or_default();
     let mut changed = false;
-    for task in tasks
-        .iter()
-        .filter(|t| t.enabled && t.mode != SchedulingMode::Manual)
-    {
+    for task in tasks.iter().filter(|t| {
+        t.enabled && matches!(t.mode, SchedulingMode::Assisted | SchedulingMode::Adaptive)
+    }) {
         let Ok(tr) = engine::recommend_for_task(&state.db(), task, now, &settings.planner) else {
             continue;
         };

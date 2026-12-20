@@ -17,6 +17,10 @@ pub enum SchedulingMode {
     Assisted,
     /// The app may move the time within `bounds` on its own.
     Adaptive,
+    /// No fixed time: re-planned continuously through the day. The task runs
+    /// whenever starting a usage window *now* is expected to save working
+    /// time (up to `max_runs_per_day`, inside `bounds` on `weekdays`).
+    Dynamic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +94,17 @@ pub struct TaskDef {
     /// Missed occurrences within this many minutes are still run on wake.
     pub catch_up_minutes: u16,
     pub timeout_minutes: u16,
+    /// Dynamic mode: at most this many runs per local day.
+    #[serde(default = "default_max_runs")]
+    pub max_runs_per_day: u8,
 }
+
+fn default_max_runs() -> u8 {
+    3
+}
+
+/// Default allowed hours for dynamic tasks when none are set.
+pub const DEFAULT_DYNAMIC_BOUNDS: (u16, u16) = (6 * 60, 23 * 60);
 
 impl TaskDef {
     pub fn validate(&self) -> Result<(), String> {
@@ -117,11 +131,14 @@ impl TaskDef {
                 return Err("choose the project directory the task runs in".into());
             }
         }
+        if self.mode == SchedulingMode::Dynamic && !(1..=6).contains(&self.max_runs_per_day) {
+            return Err("runs per day must be between 1 and 6".into());
+        }
         if let Some((a, b)) = self.bounds {
             if a > b || b >= 24 * 60 {
                 return Err("adaptive boundaries are invalid".into());
             }
-            if self.time_min < a || self.time_min > b {
+            if self.mode != SchedulingMode::Dynamic && (self.time_min < a || self.time_min > b) {
                 return Err("the task time must lie within its adaptive boundaries".into());
             }
         }
@@ -135,6 +152,9 @@ impl TaskDef {
 
     /// Occurrences in `[from, to)`, in UTC.
     pub fn occurrences(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<DateTime<Utc>> {
+        if self.mode == SchedulingMode::Dynamic {
+            return Vec::new();
+        }
         let tz = resolve_tz(self.timezone.as_deref());
         let mut out = Vec::new();
         let mut date = from.with_timezone(&tz).date_naive() - Duration::days(1);
@@ -158,6 +178,9 @@ impl TaskDef {
     }
 
     pub fn next_occurrence(&self, after: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        if self.mode == SchedulingMode::Dynamic {
+            return None;
+        }
         self.occurrences(after, after + Duration::days(8))
             .into_iter()
             .next()
@@ -192,7 +215,7 @@ pub fn due_occurrences(
     now: DateTime<Utc>,
     done: &HashSet<DateTime<Utc>>,
 ) -> Vec<DueOccurrence> {
-    if !task.enabled || now <= last_check {
+    if !task.enabled || task.mode == SchedulingMode::Dynamic || now <= last_check {
         return Vec::new();
     }
     // Look back at most two days; anything older is irrelevant.
@@ -334,6 +357,7 @@ mod tests {
             enabled: true,
             catch_up_minutes: 60,
             timeout_minutes: 15,
+            max_runs_per_day: 3,
         }
     }
 

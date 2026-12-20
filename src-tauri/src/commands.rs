@@ -303,6 +303,8 @@ pub struct TaskView {
     pub last_run: Option<TaskRun>,
     pub running: bool,
     pub explanation: String,
+    /// Dynamic tasks: the current plan (why it is waiting or idle).
+    pub plan: Option<engine::TaskPlan>,
 }
 
 fn explain(t: &TaskDef) -> String {
@@ -321,6 +323,21 @@ fn explain(t: &TaskDef) -> String {
         SchedulingMode::Manual => "at the time you set".to_owned(),
         SchedulingMode::Assisted => {
             "at the time you set; recommendations need your approval".to_owned()
+        }
+        SchedulingMode::Dynamic => {
+            let (a, b) = t.bounds.unwrap_or(umcore::tasks::DEFAULT_DYNAMIC_BOUNDS);
+            let days: Vec<&str> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+                .iter()
+                .zip(t.weekdays)
+                .filter_map(|(d, on)| on.then_some(*d))
+                .collect();
+            return format!(
+                "{what} whenever starting a usage window then saves working time, between {} and {} on {}, at most {} times a day. Never while a window is already active.",
+                umcore::optimizer::fmt_minute(a),
+                umcore::optimizer::fmt_minute(b),
+                days.join(", "),
+                t.max_runs_per_day
+            );
         }
         SchedulingMode::Adaptive => match t.bounds {
             Some((a, b)) => format!(
@@ -350,12 +367,22 @@ pub fn list_tasks(state: State<'_, Shared>) -> CmdResult<Vec<TaskView>> {
     let tasks = db.tasks().map_err(err)?;
     Ok(tasks
         .into_iter()
-        .map(|t| TaskView {
-            next_at: t.enabled.then(|| t.next_occurrence(now)).flatten(),
-            last_run: db.runs(Some(t.id), 1).ok().and_then(|mut r| r.pop()),
-            running: running.contains(&t.id),
-            explanation: explain(&t),
-            task: t,
+        .map(|t| {
+            let plan = (t.mode == SchedulingMode::Dynamic)
+                .then(|| engine::plan_primer(&db, &t, now).ok())
+                .flatten();
+            TaskView {
+                next_at: if t.mode == SchedulingMode::Dynamic {
+                    plan.as_ref().and_then(|p| p.next_at)
+                } else {
+                    t.enabled.then(|| t.next_occurrence(now)).flatten()
+                },
+                plan,
+                last_run: db.runs(Some(t.id), 1).ok().and_then(|mut r| r.pop()),
+                running: running.contains(&t.id),
+                explanation: explain(&t),
+                task: t,
+            }
         })
         .collect())
 }
@@ -491,7 +518,7 @@ pub fn get_recommendations(state: State<'_, Shared>) -> CmdResult<Vec<TaskRecomm
     let tasks = db.tasks().map_err(err)?;
     tasks
         .iter()
-        .filter(|t| t.enabled)
+        .filter(|t| t.enabled && t.mode != SchedulingMode::Dynamic)
         .map(|t| engine::recommend_for_task(&db, t, now, &settings.planner).map_err(err))
         .collect()
 }
@@ -611,7 +638,7 @@ pub fn get_timeline(state: State<'_, Shared>, date: Option<NaiveDate>) -> CmdRes
         .tasks()
         .map_err(err)?
         .iter()
-        .filter(|t| t.enabled)
+        .filter(|t| t.enabled && t.mode != SchedulingMode::Dynamic)
         .filter_map(|t| engine::recommend_for_task(&db, t, now, &settings.planner).ok())
         .collect();
     for t in db.tasks().map_err(err)?.into_iter().filter(|t| t.enabled) {

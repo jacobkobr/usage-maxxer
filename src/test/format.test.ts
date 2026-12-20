@@ -102,7 +102,8 @@ describe("inputs and validation", () => {
     const t = newTask();
     expect(validateTask(t)).toMatch(/prompt/);
     expect(validateTask({ ...t, prompt: "x", workingDir: "C:/repo" })).toBeNull();
-    expect(validateTask({ ...t, prompt: "x", workingDir: "C:/repo", timeMin: 4 * 60 })).toMatch(/range/);
+    expect(validateTask({ ...t, mode: "assisted", bounds: [5 * 60, 9 * 60], prompt: "x", workingDir: "C:/repo", timeMin: 4 * 60 })).toMatch(/range/);
+    expect(validateTask({ ...t, prompt: "x", workingDir: "C:/repo", timeMin: 4 * 60 })).toBeNull();
     expect(validateTask({ ...t, action: "remind" })).toBeNull();
     expect(validateTask({ ...t, action: "remind", weekdays: Array(7).fill(false) })).toMatch(/day/);
   });

@@ -91,7 +91,7 @@ export interface Interval {
 }
 
 export type TaskAction = "run" | "remind";
-export type SchedulingMode = "manual" | "assisted" | "adaptive";
+export type SchedulingMode = "manual" | "assisted" | "adaptive" | "dynamic";
 export type TaskTemplate =
   | "commit_summary"
   | "task_review"
@@ -187,6 +187,20 @@ export interface TaskDef {
   enabled: boolean;
   catchUpMinutes: number;
   timeoutMinutes: number;
+  maxRunsPerDay: number;
+}
+
+export type PrimerDecision =
+  | { kind: "runNow"; gainMinutes: number; explanation: string }
+  | { kind: "wait"; at: string; gainMinutes: number; explanation: string }
+  | { kind: "idle"; reason: string };
+
+export interface TaskPlan {
+  taskId: number;
+  decision: PrimerDecision;
+  nextAt: string | null;
+  runsToday: number;
+  maxRuns: number;
 }
 
 export type RunStatus =
@@ -220,6 +234,7 @@ export interface TaskView {
   lastRun: TaskRun | null;
   running: boolean;
   explanation: string;
+  plan: TaskPlan | null;
 }
 
 export interface TemplateInfo {

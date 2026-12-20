@@ -19,13 +19,14 @@ export function newTask(): TaskDef {
     timeMin: 8 * 60,
     weekdays: [true, true, true, true, true, true, true],
     timezone: null,
-    mode: "assisted",
-    bounds: [5 * 60, 9 * 60],
+    mode: "dynamic",
+    bounds: [6 * 60, 23 * 60],
     estimatedCostPercent: 5,
     action: "run",
     enabled: true,
     catchUpMinutes: 60,
     timeoutMinutes: 15,
+    maxRunsPerDay: 3,
   };
 }
 
@@ -39,7 +40,7 @@ export function validateTask(t: TaskDef): string | null {
   if (t.bounds) {
     const [a, b] = t.bounds;
     if (a > b) return "The earliest time must be before the latest time.";
-    if (t.timeMin < a || t.timeMin > b) return "The task time must be within the adaptive range.";
+    if (t.mode !== "dynamic" && (t.timeMin < a || t.timeMin > b)) return "The task time must be within the adaptive range.";
   }
   return null;
 }
@@ -107,14 +108,20 @@ function TaskRow({ view, now, onEdit, onHistory }: { view: TaskView; now: Date; 
       <div className="flex items-center gap-2">
         <span aria-hidden className="h-3 w-[3px] rounded-full" style={{ background: t.provider === "claude" ? "var(--claude)" : "var(--codex)" }} />
         <span className="text-[13px] font-medium">{t.name}</span>
-        <Badge>{t.mode}</Badge>
+        <Badge>{t.mode === "dynamic" ? "throughout the day" : t.mode === "manual" ? "fixed time" : t.mode}</Badge>
         {t.action === "remind" && <Badge>reminder</Badge>}
         {view.running && <Badge tone="accent">running</Badge>}
         <span className="ml-auto tnum text-xs text-ink-2">
-          {t.enabled ? (view.nextAt ? `Next ${relativeDayTime(view.nextAt, now)}` : "") : "Disabled"}
+          {t.enabled ? (view.nextAt ? `${t.mode === "dynamic" ? "Planned" : "Next"} ${relativeDayTime(view.nextAt, now)}` : "") : "Disabled"}
         </span>
       </div>
       <p className="mt-1 text-xs text-ink-2">{view.explanation}</p>
+      {view.plan && t.enabled && (
+        <p className="mt-1 text-xs text-ink">
+          {view.plan.decision.kind === "idle" ? view.plan.decision.reason : view.plan.decision.explanation}
+          <span className="text-ink-3"> · {view.plan.runsToday}/{view.plan.maxRuns} runs today</span>
+        </p>
+      )}
       <div className="mt-2 flex items-center gap-1.5">
         {view.lastRun && (
           <span className="mr-2 flex items-center gap-1.5 text-xs text-ink-3">
@@ -266,9 +273,15 @@ export function TaskEditor({ initial, onDone }: { initial: TaskDef; onDone: () =
           </>
         )}
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Time" htmlFor="t-time">
-            <TimeInput label="Task time" value={t.timeMin} onChange={(m) => set({ timeMin: m })} />
-          </Field>
+          {t.mode === "dynamic" ? (
+            <Field label="Runs per day (max)" htmlFor="t-maxruns">
+              <input id="t-maxruns" type="number" min={1} max={6} className={cx(inputClass, "w-20")} value={t.maxRunsPerDay} onChange={(e) => set({ maxRunsPerDay: Math.min(6, Math.max(1, Number(e.target.value) || 1)) })} />
+            </Field>
+          ) : (
+            <Field label="Time" htmlFor="t-time">
+              <TimeInput label="Task time" value={t.timeMin} onChange={(m) => set({ timeMin: m })} />
+            </Field>
+          )}
           <Field label="Days" htmlFor="t-days">
             <div id="t-days" className="flex gap-1">
               {WEEKDAYS_SHORT.map((d, i) => (
@@ -291,13 +304,16 @@ export function TaskEditor({ initial, onDone }: { initial: TaskDef; onDone: () =
             value={t.mode}
             onChange={(mode) => set({ mode })}
             options={[
-              { value: "manual", label: "Manual" },
+              { value: "dynamic", label: "Throughout the day" },
+              { value: "manual", label: "Fixed time" },
               { value: "assisted", label: "Assisted" },
               { value: "adaptive", label: "Adaptive" },
             ]}
           />
         </Field>
         <p className="-mt-2 text-xs text-ink-2">
+          {t.mode === "dynamic" &&
+            "No fixed time. The app keeps re-planning and runs the task whenever starting a usage window then saves you waiting later, e.g. before your morning block, and again before your evening block. If the computer was off or you didn't work, it just plans for your next block. Never runs while a window is already active."}
           {t.mode === "manual" && "Runs exactly at the time you set."}
           {t.mode === "assisted" && "The app recommends better times; you approve each change."}
           {t.mode === "adaptive" &&
@@ -305,10 +321,10 @@ export function TaskEditor({ initial, onDone }: { initial: TaskDef; onDone: () =
         </p>
         {t.mode !== "manual" && (
           <div className="flex items-end gap-3">
-            <Field label="Earliest" htmlFor="t-b0">
+            <Field label={t.mode === "dynamic" ? "Allowed from" : "Earliest"} htmlFor="t-b0">
               <TimeInput label="Earliest time" value={t.bounds?.[0] ?? 5 * 60} onChange={(m) => set({ bounds: [m, t.bounds?.[1] ?? 9 * 60] })} />
             </Field>
-            <Field label="Latest" htmlFor="t-b1">
+            <Field label={t.mode === "dynamic" ? "Allowed until" : "Latest"} htmlFor="t-b1">
               <TimeInput label="Latest time" value={t.bounds?.[1] ?? 9 * 60} onChange={(m) => set({ bounds: [t.bounds?.[0] ?? 5 * 60, m] })} />
             </Field>
             <span className="pb-1.5 text-xs text-ink-3">

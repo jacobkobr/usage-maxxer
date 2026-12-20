@@ -430,6 +430,7 @@ impl SimWorld {
                 enabled: true,
                 catch_up_minutes: 120,
                 timeout_minutes: 15,
+                max_runs_per_day: 3,
             });
         }
         if self
@@ -454,6 +455,7 @@ impl SimWorld {
                 enabled: true,
                 catch_up_minutes: 60,
                 timeout_minutes: 15,
+                max_runs_per_day: 3,
             });
         }
         v

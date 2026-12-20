@@ -167,7 +167,14 @@ pub fn dashboard(
         .tasks()?
         .into_iter()
         .filter(|t| t.enabled)
-        .filter_map(|t| t.next_occurrence(now).map(|at| (t, at)))
+        .filter_map(|t| {
+            let at = if t.mode == crate::tasks::SchedulingMode::Dynamic {
+                plan_primer(db, &t, now).ok().and_then(|p| p.next_at)
+            } else {
+                t.next_occurrence(now)
+            };
+            at.map(|at| (t, at))
+        })
         .min_by_key(|(_, at)| *at)
         .map(|(t, at)| NextTask {
             task_id: t.id,
@@ -205,6 +212,159 @@ pub fn refresh_learned_schedule(
         db.set_learned_schedule(learned.as_ref())?;
     }
     Ok(learned)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskPlan {
+    pub task_id: i64,
+    pub decision: crate::primer::PrimerDecision,
+    /// When the task is expected to run next (now, a planned time, or none).
+    pub next_at: Option<DateTime<Utc>>,
+    pub runs_today: usize,
+    pub max_runs: u8,
+}
+
+/// Plan a *dynamic* task right now: run, wait for a better time, or idle.
+pub fn plan_primer(db: &Db, task: &TaskDef, now: DateTime<Utc>) -> crate::db::Result<TaskPlan> {
+    use crate::db::RunStatus;
+    use crate::primer::{decide, PrimerDecision, PrimerInput};
+    let sched = db.effective_schedule(Some(task.provider))?;
+    let tz = resolve_tz(task.timezone.as_deref().or(sched.timezone.as_deref()));
+    let today = now.with_timezone(&tz).date_naive();
+    let tasks = db.tasks()?;
+    let provider_of = |id: i64| tasks.iter().find(|t| t.id == id).map(|t| t.provider);
+    let recent_runs = db.runs(None, 100)?;
+    let runs_today = recent_runs
+        .iter()
+        .filter(|r| r.task_id == task.id && r.trigger == "dynamic")
+        .filter(|r| {
+            matches!(
+                r.status,
+                RunStatus::Succeeded | RunStatus::Running | RunStatus::Reminded
+            )
+        })
+        .filter(|r| r.scheduled_for.with_timezone(&tz).date_naive() == today)
+        .count();
+    let mut plan = TaskPlan {
+        task_id: task.id,
+        decision: PrimerDecision::Idle {
+            reason: String::new(),
+        },
+        next_at: None,
+        runs_today,
+        max_runs: task.max_runs_per_day,
+    };
+    let idle = |plan: &mut TaskPlan, reason: &str| {
+        plan.decision = PrimerDecision::Idle {
+            reason: reason.to_owned(),
+        }
+    };
+    let avail = db.availability()?;
+    if !task.enabled {
+        idle(&mut plan, "Disabled.");
+        return Ok(plan);
+    }
+    if avail.is_paused(now) {
+        idle(&mut plan, "Scheduled tasks are paused.");
+        return Ok(plan);
+    }
+    if runs_today >= usize::from(task.max_runs_per_day) {
+        idle(
+            &mut plan,
+            &format!(
+                "Already ran {runs_today} times today (limit {}).",
+                task.max_runs_per_day
+            ),
+        );
+        return Ok(plan);
+    }
+    let views = provider_views(db, task.provider, now)?;
+    let short = primary_window(&views, WindowKind::ShortTerm);
+    let weekly = primary_window(&views, WindowKind::Weekly);
+    if !views.is_empty() && short.is_none() {
+        idle(
+            &mut plan,
+            "Your plan reports no short-term window, so starting one early doesn't help.",
+        );
+        return Ok(plan);
+    }
+    let window_minutes = short
+        .as_ref()
+        .and_then(|v| v.window.duration_minutes)
+        .unwrap_or(300);
+    // Active window: observed, or inferred from one of our own recent runs
+    // (headless runs don't update Claude Code's status line).
+    let observed = short
+        .as_ref()
+        .filter(|v| v.state == WindowState::Active)
+        .and_then(|v| {
+            Some(ActiveWindow {
+                reset_at: v.window.reset_at?,
+                used: v.current_used_percent.unwrap_or(0.0),
+            })
+        });
+    let inferred = recent_runs
+        .iter()
+        .filter(|r| provider_of(r.task_id) == Some(task.provider))
+        .filter(|r| matches!(r.status, RunStatus::Succeeded | RunStatus::Running))
+        .filter_map(|r| r.started_at)
+        .filter(|s| *s + Duration::minutes(window_minutes) > now)
+        .max()
+        .map(|s| ActiveWindow {
+            reset_at: s + Duration::minutes(window_minutes),
+            used: task.estimated_cost_percent.unwrap_or(5.0),
+        });
+    let initial_window = observed.or(inferred);
+
+    let profile = learned_profile(db, task.provider, tz, now)?;
+    let start = now - Duration::seconds(now.timestamp().rem_euclid(STEP_MINUTES * 60));
+    let end = start + Duration::hours(24);
+    let overrides = db.overrides("default")?;
+    let work = schedule::expand_in(tz, &sched, &overrides, &avail, start, end);
+    let steps = ((end - start).num_minutes() / STEP_MINUTES) as usize;
+    let rate = (0..steps)
+        .map(|i| profile.rate_at(tz, start + Duration::minutes(i as i64 * STEP_MINUTES)))
+        .collect();
+    let weekly_per_short = profile
+        .weekly_per_short
+        .unwrap_or(analytics::DEFAULT_WEEKLY_PER_SHORT);
+    let ctx = SimContext {
+        start,
+        end,
+        work,
+        rate_per_hour: rate,
+        window_minutes,
+        initial_window,
+        weekly_remaining: weekly.and_then(|v| v.remaining_percent),
+        weekly_per_short,
+    };
+    let (lo, hi) = task.bounds.unwrap_or(crate::tasks::DEFAULT_DYNAMIC_BOUNDS);
+    let allowed_sched = schedule::WorkSchedule {
+        timezone: Some(tz.name().to_owned()),
+        days: std::array::from_fn(|i| schedule::DaySchedule {
+            enabled: task.weekdays[i],
+            sessions: vec![schedule::WorkSession::new(lo, hi.max(lo + 1))],
+        }),
+    };
+    let allowed = schedule::expand_in(tz, &allowed_sched, &[], &Default::default(), start, end);
+    plan.decision = decide(&PrimerInput {
+        now,
+        ctx: &ctx,
+        cv: profile.daily_cv,
+        cost: task.estimated_cost_percent.unwrap_or(5.0),
+        duration_minutes: 10,
+        allowed: &allowed,
+        min_gain_minutes: 10.0,
+        max_lookahead: Duration::hours(12),
+        tz,
+    });
+    plan.next_at = match &plan.decision {
+        PrimerDecision::RunNow { .. } => Some(now),
+        PrimerDecision::Wait { at, .. } => Some(*at),
+        PrimerDecision::Idle { .. } => None,
+    };
+    Ok(plan)
 }
 
 pub fn work_hour_matrix(sched: &schedule::WorkSchedule) -> [[bool; 24]; 7] {
@@ -548,6 +708,7 @@ mod tests {
             enabled: true,
             catch_up_minutes: 60,
             timeout_minutes: 15,
+            max_runs_per_day: 3,
         };
         let mut s = schedule::WorkSchedule {
             timezone: Some("UTC".into()),
@@ -566,6 +727,111 @@ mod tests {
         );
         assert!(rec.recommended_time_min < 9 * 60);
         assert_eq!(r.bounds, (5 * 60, 9 * 60));
+    }
+
+    #[test]
+    fn dynamic_task_plans_and_respects_daily_cap() {
+        use crate::db::RunStatus;
+        let mut db = Db::open_in_memory().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 3, 5, 0, 0).unwrap();
+        let mut world = crate::sim::SimWorld::new(crate::sim::Scenario::NoActiveWindow, now);
+        world.seed_history(&mut db, 30).unwrap();
+        db.set_work_schedule("default", &world.schedule(), now)
+            .unwrap();
+        let mut task = world.tasks(".")[0].clone();
+        task.mode = SchedulingMode::Dynamic;
+        task.weekdays = [true; 7];
+        task.bounds = None;
+        task.id = db.save_task(&task, now).unwrap();
+        let plan = plan_primer(&db, &task, now).unwrap();
+        assert_eq!(plan.max_runs, 3);
+        assert_eq!(plan.runs_today, 0);
+        // Hit the cap: three dynamic runs today.
+        for m in 0..3 {
+            let id = db
+                .claim_run(
+                    task.id,
+                    now - Duration::minutes(10 + m),
+                    "dynamic",
+                    RunStatus::Succeeded,
+                )
+                .unwrap()
+                .unwrap();
+            db.update_run(
+                id,
+                RunStatus::Succeeded,
+                Some(now - Duration::hours(6)),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        }
+        let capped = plan_primer(&db, &task, now).unwrap();
+        assert_eq!(capped.runs_today, 3);
+        assert!(matches!(
+            capped.decision,
+            crate::primer::PrimerDecision::Idle { .. }
+        ));
+        assert!(capped.next_at.is_none());
+    }
+
+    #[test]
+    fn recent_own_run_counts_as_active_window() {
+        use crate::db::RunStatus;
+        let db = Db::open_in_memory().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 3, 8, 0, 0).unwrap();
+        let mut task = TaskDef {
+            id: 0,
+            name: "Brief".into(),
+            provider: ProviderId::Claude,
+            template: TaskTemplate::MorningBriefing,
+            prompt: "x".into(),
+            working_dir: Some(".".into()),
+            time_min: 0,
+            weekdays: [true; 7],
+            timezone: Some("UTC".into()),
+            mode: SchedulingMode::Dynamic,
+            bounds: None,
+            estimated_cost_percent: Some(5.0),
+            action: TaskAction::Run,
+            enabled: true,
+            catch_up_minutes: 60,
+            timeout_minutes: 15,
+            max_runs_per_day: 3,
+        };
+        task.id = db.save_task(&task, now).unwrap();
+        let id = db
+            .claim_run(
+                task.id,
+                now - Duration::hours(1),
+                "dynamic",
+                RunStatus::Running,
+            )
+            .unwrap()
+            .unwrap();
+        db.update_run(
+            id,
+            RunStatus::Succeeded,
+            Some(now - Duration::hours(1)),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let plan = plan_primer(&db, &task, now).unwrap();
+        match plan.decision {
+            crate::primer::PrimerDecision::Idle { reason } => {
+                assert!(reason.contains("already active"), "{reason}")
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

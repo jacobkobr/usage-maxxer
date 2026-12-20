@@ -13,6 +13,7 @@ pub mod model;
 pub mod notify_rules;
 pub mod optimizer;
 pub mod paths;
+pub mod primer;
 pub mod process;
 pub mod providers;
 pub mod runner;

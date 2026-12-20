@@ -145,6 +145,10 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (provider, date, source)
     ) WITHOUT ROWID;
     "#,
+    // v3: dynamic (throughout-the-day) tasks
+    r#"
+    ALTER TABLE scheduled_tasks ADD COLUMN max_runs INTEGER NOT NULL DEFAULT 3;
+    "#,
 ];
 
 pub struct Db {
@@ -706,12 +710,13 @@ impl Db {
             enabled: r.get::<_, i64>(14)? != 0,
             catch_up_minutes: r.get::<_, i64>(15)? as u16,
             timeout_minutes: r.get::<_, i64>(16)? as u16,
+            max_runs_per_day: r.get::<_, i64>(17)?.clamp(1, 6) as u8,
         })
     }
 
     const TASK_COLS: &'static str =
         "id, name, provider, template, prompt, working_dir, time_min, weekdays, timezone,
-        mode, bound_start, bound_end, estimated_cost, action, enabled, catch_up_min, timeout_min";
+        mode, bound_start, bound_end, estimated_cost, action, enabled, catch_up_min, timeout_min, max_runs";
 
     pub fn tasks(&self) -> Result<Vec<TaskDef>> {
         let mut st = self.conn.prepare(&format!(
@@ -768,7 +773,7 @@ impl Db {
             i64::from(t.timeout_minutes),
             ts(now)
         ];
-        if t.id > 0 {
+        let id = if t.id > 0 {
             let n = self.conn.execute(
                 "UPDATE scheduled_tasks SET name=?1, provider=?2, template=?3, prompt=?4, working_dir=?5, time_min=?6,
                  weekdays=?7, timezone=?8, mode=?9, bound_start=?10, bound_end=?11, estimated_cost=?12, action=?13,
@@ -778,7 +783,7 @@ impl Db {
             if n == 0 {
                 return Err(DbError::Invalid(format!("task {} not found", t.id)));
             }
-            Ok(t.id)
+            t.id
         } else {
             self.conn.execute(
                 "INSERT INTO scheduled_tasks(name, provider, template, prompt, working_dir, time_min, weekdays, timezone,
@@ -786,8 +791,13 @@ impl Db {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17)",
                 p,
             )?;
-            Ok(self.conn.last_insert_rowid())
-        }
+            self.conn.last_insert_rowid()
+        };
+        self.conn.execute(
+            "UPDATE scheduled_tasks SET max_runs = ?1 WHERE id = ?2",
+            params![i64::from(t.max_runs_per_day), id],
+        )?;
+        Ok(id)
     }
 
     pub fn set_task_time(&self, id: i64, time_min: u16, now: DateTime<Utc>) -> Result<()> {
@@ -1362,6 +1372,7 @@ mod tests {
             enabled: true,
             catch_up_minutes: 45,
             timeout_minutes: 10,
+            max_runs_per_day: 3,
         }
     }
 

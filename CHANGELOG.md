@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- **Throughout-the-day tasks** (now the default): no fixed time. The task is re-planned every few minutes and runs whenever starting a usage window then saves working time, for example before both a morning and an evening block. It adapts when the computer was off or you didn't work, never runs while a window is active, and has a daily run limit.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
