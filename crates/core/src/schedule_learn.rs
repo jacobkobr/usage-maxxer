@@ -4,7 +4,7 @@
 
 use crate::db::ActivityEvent;
 use crate::schedule::{DaySchedule, WorkSchedule, WorkSession};
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Timelike, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Timelike, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -162,7 +162,7 @@ mod tests {
     use super::*;
     use crate::db::ActivityKind;
     use crate::model::ProviderId;
-    use chrono::TimeZone;
+    use chrono::{Datelike, TimeZone};
 
     fn ev(t: DateTime<Utc>) -> ActivityEvent {
         ActivityEvent {
