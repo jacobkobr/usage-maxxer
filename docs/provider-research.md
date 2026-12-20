@@ -91,6 +91,16 @@ Sources:
 - Codex automations (scheduled tasks) are only manageable from the desktop app UI. usage-maxxer can't create them, so it runs its own in-process scheduler that calls `codex exec` for user-approved tasks, and offers reminders as an alternative.
 - The App Server's stability guarantees are limited ("experimental" appears in `codex app-server --help`). The client handles a missing method (`-32601`) as "update Codex", and treats timeouts and malformed messages as errors with exponential backoff.
 
+## Historical data (import)
+
+| Source | What it contains | Notes |
+|---|---|---|
+| Codex `account/usage/read` | `dailyUsageBuckets: [{startDate, tokens}]` and a summary | Official; returned 60 active days on this machine |
+| Codex `~/.codex/sessions/**/rollout-*.jsonl` | `event_msg` / `token_count` events with `rate_limits {limit_id, primary/secondary {used_percent, window_minutes, resets_at}}` | Local; retained only for recent sessions (5 days here). `premium` buckets may have null windows |
+| Claude Code `~/.claude/projects/**/*.jsonl` | Per-message `timestamp`, `type`; assistant `message.usage` token counts | Local; pruned after about 30 days by default. **Contains no rate-limit percentages**: those exist only in the live status line input |
+
+Measured on this machine: 24 files and 153 MB scanned in 210 ms (release build), written in 27 ms.
+
 ## Automation policy
 
 Neither provider documents a blanket prohibition on running scheduled, user-defined work through their CLIs with a subscription. Both document headless modes for exactly this. usage-maxxer:

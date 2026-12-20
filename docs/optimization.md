@@ -28,7 +28,7 @@ Providers report percentages, not events. Consumption is reconstructed from *inc
 - **Recency weighting:** per weekday and hour, the average over the last 42 complete days, with day weights `0.5^(age/14)` (today is excluded because it's incomplete).
 - **Blending:** weekdays with fewer than 3 samples blend toward the all-days profile.
 - **Variability:** the coefficient of variation of daily totals on active days.
-- **Cold start** (fewer than 3 active days): a flat 20 points/hour during your configured work hours, with CV 0.6.
+- **Cold start** (fewer than 3 active days of usage percentages): 20 points/hour scaled by how often you were active in each weekday-hour, taken from observed or imported activity (needs at least 5 active days). Otherwise it's a flat 20 points/hour over your configured work hours. CV is 0.6 in both cases.
 
 ## Uncertainty
 

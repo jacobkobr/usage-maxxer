@@ -55,6 +55,7 @@ npx vitest run
 | Force-killing the app leaves no `codex app-server` | ✅ |
 | Idle footprint (debug build, no windows open) | 1 process, 6.3 MB private memory, 0.013% of one core over 2 min |
 | Main window open (debug, dev server) | ~290 MB private memory including WebView2 processes |
+| One-click history import against real local logs and Codex account (debug build) | ✅ 60 days of Codex totals, 446 Codex readings → 115 intervals, 14 days of Claude Code activity; 1.45 s including app-server start |
 | Windows installer build (`npm run build`) | ✅ `usage-maxxer_0.1.0_x64-setup.exe`, 2.2 MB; release binary 6.9 MB |
 | Status line helper, release build | ✅ 114–186 ms per invocation (includes process start) |
 

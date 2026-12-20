@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
+- One-click **Import past history**: Codex daily token totals (official), Codex usage readings from local session logs, and Claude Code activity and token estimates from local transcripts. Parsing is streaming and parallel; content fields are never read into memory as data, and re-imports are idempotent.
+- Activity-shaped cold-start profile: until enough usage percentages exist, recommendations follow the hours you actually work, taken from imported or observed activity.
+- Insights: tokens per day and recent exhaustion times.
+- "Advanced" disclosures for detail-heavy settings, provider details, recommendation math and task options.
+
+### Changed
+
+- The toggle switch knob now stays inside its track.
+
+### Added (initial)
+
 - Tray/menu-bar popover with Claude Code and Codex short-term and weekly usage, reset countdowns, estimates, the next task, pause and refresh.
 - Claude Code integration through the documented status line, with preview, backup, chaining to the existing status line, and restore.
 - Codex integration through the App Server's `account/rateLimits/read`, with push-update merging, an idle shutdown, exponential backoff and Windows job-object process cleanup.
