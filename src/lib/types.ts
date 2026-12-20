@@ -466,6 +466,14 @@ export interface AppSettings {
   claudeEnabled: boolean;
   codexEnabled: boolean;
   onboarded: boolean;
+  autoUpdateCheck: boolean;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  available: string | null;
+  notes: string | null;
+  checkedAt: string;
 }
 
 export interface AppInfo {

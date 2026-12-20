@@ -44,6 +44,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state.clone())
         .invoke_handler(tauri::generate_handler![
             commands::get_dashboard,
@@ -92,6 +93,8 @@ pub fn run() {
             commands::import_history,
             commands::history_import_status,
             commands::set_schedule_mode,
+            commands::check_update,
+            commands::install_update,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]

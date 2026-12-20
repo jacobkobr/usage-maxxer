@@ -4,7 +4,7 @@ use crate::providers_rt;
 use crate::state::{AppSettings, Shared};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use umcore::analytics::{self, HourlyProfile, Insights};
 use umcore::db::{StoredRecommendation, TaskRun};
 use umcore::engine::{self, Dashboard, TaskRecommendation};
@@ -1048,4 +1048,50 @@ pub async fn import_history(app: AppHandle, state: State<'_, Shared>) -> CmdResu
         .ok_or("import failed")?;
     changed(&app, &state);
     Ok(rec)
+}
+
+// ----- updates --------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub current_version: String,
+    /// `None` when already up to date.
+    pub available: Option<String>,
+    pub notes: Option<String>,
+    pub checked_at: DateTime<Utc>,
+}
+
+/// Ask GitHub Releases for a newer signed build.
+pub async fn check_update_inner(app: &AppHandle) -> CmdResult<UpdateInfo> {
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app.updater().map_err(err)?.check().await.map_err(err)?;
+    let info = UpdateInfo {
+        current_version: umcore::brand::VERSION.into(),
+        available: update.as_ref().map(|u| u.version.clone()),
+        notes: update.as_ref().and_then(|u| u.body.clone()),
+        checked_at: Utc::now(),
+    };
+    let state = app.state::<Shared>();
+    let _ = state.db().set_pref("update_info", &info);
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> CmdResult<UpdateInfo> {
+    check_update_inner(&app).await
+}
+
+/// Download, verify (signature) and install the update, then restart.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> CmdResult<()> {
+    use tauri_plugin_updater::UpdaterExt;
+    let Some(update) = app.updater().map_err(err)?.check().await.map_err(err)? else {
+        return Err("Already up to date.".into());
+    };
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(err)?;
+    app.restart();
 }

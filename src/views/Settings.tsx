@@ -3,7 +3,7 @@ import { save as saveDialog, confirm } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/api";
 import { useAction, useLive } from "../lib/hooks";
 import { bytes } from "../lib/format";
-import type { AppSettings } from "../lib/types";
+import type { AppSettings, UpdateInfo } from "../lib/types";
 import { Advanced, Button, ErrorState, PageTitle, Panel, SectionHeader, Segmented, SettingRow, Skeleton, Toggle, inputClass, cx } from "../components/ui";
 import { TimeInput } from "./schedule/WorkHours";
 import { brand } from "../brand";
@@ -191,6 +191,14 @@ export function Settings() {
         </section>
 
         <section>
+          <SectionHeader title="Updates" />
+          <Panel className="divide-y divide-line px-4">
+            <Toggle label="Check for updates automatically" description="Once a day, from GitHub Releases. Updates are signed and verified before installing." checked={s.autoUpdateCheck} onChange={(autoUpdateCheck) => update({ autoUpdateCheck })} />
+            <UpdateRow />
+          </Panel>
+        </section>
+
+        <section>
           <SectionHeader title="About" />
           <Panel className="px-4 py-3 text-[13px]">
             {info.data ? (
@@ -223,6 +231,36 @@ export function Settings() {
         </section>
       </div>
     </>
+  );
+}
+
+function UpdateRow() {
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const act = useAction();
+  return (
+    <div className="flex items-center justify-between gap-6 py-2">
+      <div className="text-[13px]">
+        {info?.available ? (
+          <>
+            Version {info.available} is available <span className="text-ink-3">(you have {info.currentVersion})</span>
+          </>
+        ) : info ? (
+          <>You're on the latest version ({info.currentVersion}).</>
+        ) : (
+          "Check for a newer version"
+        )}
+        {act.error && <p className="text-xs text-bad">{act.error}</p>}
+      </div>
+      {info?.available ? (
+        <Button size="sm" variant="primary" pending={act.pending} onClick={() => void act.run(api.installUpdate)}>
+          Install and restart
+        </Button>
+      ) : (
+        <Button size="sm" pending={act.pending} onClick={() => void act.run(async () => setInfo(await api.checkUpdate()))}>
+          Check now
+        </Button>
+      )}
+    </div>
   );
 }
 

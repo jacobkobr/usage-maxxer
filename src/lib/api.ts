@@ -20,6 +20,7 @@ import type {
   TaskRun,
   TaskView,
   TemplateInfo,
+  UpdateInfo,
   Timeline,
   WorkSchedule,
 } from "./types";
@@ -72,6 +73,8 @@ export const api = {
   simAdvance: (minutes: number) => invoke<string>("sim_advance", { minutes }),
   importHistory: () => invoke<ImportRecord>("import_history"),
   historyImportStatus: () => invoke<ImportRecord | null>("history_import_status"),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
 };
 
 export function onStateChanged(cb: () => void): Promise<UnlistenFn> {

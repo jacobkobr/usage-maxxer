@@ -27,3 +27,12 @@ To sign and notarize (requires an Apple Developer Program membership):
 3. The release workflow already passes these to `tauri build`. Tauri signs and notarizes automatically when they're present. See https://v2.tauri.app/distribute/sign/macos/.
 
 Checksums (`SHA256SUMS.txt`) are attached to every draft release regardless of signing.
+
+## Update signing (required for auto-update)
+
+In-app updates are verified with a minisign key pair, which is separate from OS code signing:
+
+- **Public key:** `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+- **Private key and password:** repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep an offline backup; if the key is lost, installed apps can't verify future updates.
+
+The release workflow builds with `createUpdaterArtifacts` and publishes `latest.json`, which the app reads from `releases/latest/download/latest.json`. Local `npm run build` does not create update artifacts and needs no key.

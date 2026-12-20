@@ -4,7 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Added
+
+- **Automatic updates:** the app checks GitHub Releases once a day and can install a verified, signed update with one click (Settings → Updates).
 
 - **Throughout-the-day tasks** (now the default): no fixed time. The task is re-planned every few minutes and runs whenever starting a usage window then saves working time, for example before both a morning and an evening block. It adapts when the computer was off or you didn't work, never runs while a window is active, and has a daily run limit.
 
@@ -28,5 +32,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Simulation mode** with 14 scenarios, 30 days of synthetic history and a controllable clock.
 - **Releases:** CI for Windows, macOS Apple Silicon and macOS Intel, and a release workflow with checksums.
 
-[Unreleased]: https://github.com/jacobkobr/usage-maxxer/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jacobkobr/usage-maxxer/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/jacobkobr/usage-maxxer/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jacobkobr/usage-maxxer/releases/tag/v0.1.0

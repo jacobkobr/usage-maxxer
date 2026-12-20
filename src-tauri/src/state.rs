@@ -63,6 +63,8 @@ pub struct AppSettings {
     pub codex_enabled: bool,
     /// Set once the first-run window has been shown.
     pub onboarded: bool,
+    /// Check GitHub Releases for updates once a day.
+    pub auto_update_check: bool,
 }
 
 impl Default for AppSettings {
@@ -81,6 +83,7 @@ impl Default for AppSettings {
             claude_enabled: true,
             codex_enabled: true,
             onboarded: false,
+            auto_update_check: true,
         }
     }
 }

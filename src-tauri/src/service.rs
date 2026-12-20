@@ -177,6 +177,10 @@ async fn cycle(app: &AppHandle, state: &Shared, t: &mut Timers) -> bool {
         let s = state.settings();
         let _ = state.db().apply_retention(&s.retention, now);
         let _ = state.db().resolve_forecasts(now);
+        // Once a day: look for a newer signed release.
+        if !state.simulated && state.settings().auto_update_check {
+            check_for_update_daily(app, state, now).await;
+        }
         // After a first import, keep history in sync from new/changed logs.
         if !state.simulated && matches!(crate::commands::run_import(state, true).await, Ok(Some(_)))
         {
@@ -270,6 +274,32 @@ fn notifications(app: &AppHandle, state: &Shared, now: DateTime<Utc>) {
             .unwrap_or(false)
         {
             tasks_rt::notify(app, state.simulated, &c.title, &c.body);
+        }
+    }
+}
+
+async fn check_for_update_daily(app: &AppHandle, state: &Shared, now: DateTime<Utc>) {
+    let today = now.date_naive();
+    let last: Option<chrono::NaiveDate> = state.db().get_pref("update_checked_day").ok().flatten();
+    if last == Some(today) {
+        return;
+    }
+    let _ = state.db().set_pref("update_checked_day", &today);
+    if let Ok(info) = crate::commands::check_update_inner(app).await {
+        if let Some(v) = info.available {
+            let key = format!("update:{v}");
+            if state
+                .db()
+                .mark_notified(&key, "update", now)
+                .unwrap_or(false)
+            {
+                tasks_rt::notify(
+                    app,
+                    false,
+                    &format!("{} {v} is available", umcore::brand::APP_NAME),
+                    "Open Settings → About to install it.",
+                );
+            }
         }
     }
 }
