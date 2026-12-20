@@ -156,12 +156,16 @@ pub fn command_for(exe: &Path) -> Command {
 }
 
 pub fn tokio_command_for(exe: &Path) -> tokio::process::Command {
-    let mut c = tokio::process::Command::new(exe);
     #[cfg(windows)]
     {
+        let mut c = tokio::process::Command::new(exe);
         c.creation_flags(CREATE_NO_WINDOW);
+        c
     }
-    c
+    #[cfg(not(windows))]
+    {
+        tokio::process::Command::new(exe)
+    }
 }
 
 #[cfg(windows)]
