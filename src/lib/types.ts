@@ -3,7 +3,7 @@
 
 export type ProviderId = "claude" | "codex";
 export type WindowKind = "short_term" | "weekly" | "other";
-export type WindowState = "active" | "reset" | "no_reset" | "unknown";
+export type WindowState = "active" | "reset" | "no_reset" | "not_started" | "unknown";
 export type Freshness = "live" | "recent" | "stale" | "unknown";
 export type DataSource = "claude_status_line" | "codex_app_server" | "codex_notification" | "simulation" | "codex_session_log";
 export type Support = "supported" | "unsupported" | "conditional";

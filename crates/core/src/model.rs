@@ -147,6 +147,11 @@ pub enum WindowState {
     Reset,
     /// The provider has reported usage but no reset time for this window.
     NoReset,
+    /// The previous window reset, and a *later* report from the provider no
+    /// longer included it. Providers drop a window after its reset and only
+    /// report a new one after the next request (documented for Claude Code),
+    /// so no window is running: the full allowance is available.
+    NotStarted,
     /// Never observed.
     Unknown,
 }
@@ -228,6 +233,7 @@ pub fn evaluate_window(
     };
     let current_used = match state {
         WindowState::Active | WindowState::NoReset => w.used_percent.filter(|p| p.is_finite()),
+        WindowState::NotStarted => Some(0.0),
         WindowState::Reset | WindowState::Unknown => None,
     };
     WindowView {

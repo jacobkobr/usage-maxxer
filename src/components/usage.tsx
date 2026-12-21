@@ -40,7 +40,8 @@ export function WindowRow({ w, now, name, tz }: { w: WindowView | null; now: Dat
   const reset = w.state === "active" ? countdown(w.resetAt, now) : null;
   const stale = w.freshness === "stale";
   let right: string;
-  if (w.state === "reset") right = "Reset — starts with your next request";
+  if (w.state === "not_started") right = "Not started · begins with your next request";
+  else if (w.state === "reset") right = "Reset — starts with your next request";
   else if (w.state === "no_reset") right = "Reset time not reported";
   else if (reset) right = w.kind === "weekly" ? `resets ${relativeDayTime(w.resetAt, now, tz)}` : `resets in ${reset}`;
   else right = "";

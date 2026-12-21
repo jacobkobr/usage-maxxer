@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-20
+
+### Fixed
+
+- A 5-hour window that has reset and hasn't restarted now shows as 100% left ("Not started") instead of "Unknown". Claude Code drops a window from its report after it resets, and the app now reads a newer report without it as "no window running".
+
 ## [0.1.1] - 2026-12-20
 
 ### Added
@@ -32,6 +38,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Simulation mode** with 14 scenarios, 30 days of synthetic history and a controllable clock.
 - **Releases:** CI for Windows, macOS Apple Silicon and macOS Intel, and a release workflow with checksums.
 
-[Unreleased]: https://github.com/jacobkobr/usage-maxxer/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/jacobkobr/usage-maxxer/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/jacobkobr/usage-maxxer/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jacobkobr/usage-maxxer/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jacobkobr/usage-maxxer/releases/tag/v0.1.0

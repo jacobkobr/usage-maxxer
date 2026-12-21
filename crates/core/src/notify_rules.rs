@@ -153,7 +153,9 @@ pub fn evaluate(i: &NotifyInput<'_>) -> Vec<NotificationCandidate> {
                     });
                 }
             }
-            (WindowState::Reset, _) if p.resets && v.window.kind == WindowKind::ShortTerm => {
+            (WindowState::Reset | WindowState::NotStarted, _)
+                if p.resets && v.window.kind == WindowKind::ShortTerm =>
+            {
                 let Some(reset) = v.window.reset_at else {
                     continue;
                 };

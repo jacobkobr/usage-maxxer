@@ -39,6 +39,13 @@ describe("ProviderUsage", () => {
     expect(screen.getByText(/may run out in about 45 min/)).toBeInTheDocument();
   });
 
+  it("window not started shows full allowance", () => {
+    const p = provider({ shortTerm: win({ state: "not_started", remainingPercent: 100, currentUsedPercent: 0 }), shortForecast: null });
+    render(<ProviderUsage p={p} now={NOW} />);
+    expect(screen.getByText("100% left")).toBeInTheDocument();
+    expect(screen.getByText(/Not started/)).toBeInTheDocument();
+  });
+
   it("marks stale data", () => {
     const p = provider({ shortTerm: win({ freshness: "stale", observedAt: "2026-06-01T09:00:00Z" }) });
     render(<ProviderUsage p={p} now={NOW} />);

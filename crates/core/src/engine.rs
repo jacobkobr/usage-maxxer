@@ -76,10 +76,23 @@ pub fn provider_views(
     now: DateTime<Utc>,
 ) -> crate::db::Result<Vec<WindowView>> {
     let policy = FreshnessPolicy::default();
-    Ok(db
-        .latest_windows(provider)?
+    let windows = db.latest_windows(provider)?;
+    let newest_report = windows.iter().map(|w| w.observed_at).max();
+    Ok(windows
         .iter()
-        .map(|w| evaluate_window(w, now, &policy))
+        .map(|w| {
+            let mut v = evaluate_window(w, now, &policy);
+            // A report newer than this window's reset that omitted the window
+            // means the provider has no active window of this kind.
+            let reported_after_reset = matches!((w.reset_at, newest_report), (Some(r), Some(n)) if n > r && n > w.observed_at);
+            if v.state == WindowState::Reset && reported_after_reset {
+                v.state = WindowState::NotStarted;
+                v.current_used_percent = Some(0.0);
+                v.remaining_percent = Some(100.0);
+                v.freshness = policy.classify(newest_report.unwrap_or(w.observed_at), now);
+            }
+            v
+        })
         .collect())
 }
 
@@ -832,6 +845,75 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn window_dropped_after_reset_means_not_started() {
+        let db = Db::open_in_memory().unwrap();
+        let t0 = Utc.with_ymd_and_hms(2026, 6, 1, 8, 0, 0).unwrap();
+        let w = |id: &str, kind, dur, used, reset, at| UsageWindow {
+            provider: ProviderId::Claude,
+            window_id: id.into(),
+            kind,
+            duration_minutes: Some(dur),
+            used_percent: Some(used),
+            reset_at: Some(reset),
+            observed_at: at,
+            source: DataSource::ClaudeStatusLine,
+        };
+        let five = w(
+            "five_hour",
+            WindowKind::ShortTerm,
+            300,
+            60.0,
+            t0 + Duration::hours(2),
+            t0,
+        );
+        let week = w(
+            "seven_day",
+            WindowKind::Weekly,
+            10080,
+            20.0,
+            t0 + Duration::days(3),
+            t0,
+        );
+        db.record_snapshot(&UsageSnapshot {
+            provider: ProviderId::Claude,
+            observed_at: t0,
+            windows: vec![five, week.clone()],
+            plan: None,
+        })
+        .unwrap();
+        // Before any newer report: reset passed, state unknown.
+        let later = t0 + Duration::hours(10);
+        let v = provider_views(&db, ProviderId::Claude, later).unwrap();
+        assert_eq!(
+            v.iter()
+                .find(|x| x.window.window_id == "five_hour")
+                .unwrap()
+                .state,
+            WindowState::Reset
+        );
+        // A newer report without five_hour: no window running, full allowance.
+        let week2 = UsageWindow {
+            used_percent: Some(29.0),
+            observed_at: later - Duration::minutes(11),
+            ..week
+        };
+        db.record_snapshot(&UsageSnapshot {
+            provider: ProviderId::Claude,
+            observed_at: week2.observed_at,
+            windows: vec![week2],
+            plan: None,
+        })
+        .unwrap();
+        let v = provider_views(&db, ProviderId::Claude, later).unwrap();
+        let f = v
+            .iter()
+            .find(|x| x.window.window_id == "five_hour")
+            .unwrap();
+        assert_eq!(f.state, WindowState::NotStarted);
+        assert_eq!(f.remaining_percent, Some(100.0));
     }
 
     #[test]
